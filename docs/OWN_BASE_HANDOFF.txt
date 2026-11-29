@@ -1,477 +1,134 @@
-GANESH-BASE — AUTHORITATIVE HANDOFF
-Updated 20 November 2026. Model: Ganesh-base. Creator: Navneet Prabhakar.
+GANESH-BASE — FRESH-START HANDOFF
+Updated 29 November 2026. Creator: Navneet Prabhakar.
+Repository: /Users/navneetprabhakar/Documents/git/image/inference
+Read this document first. Older chronology is available in Git.
 
-Ganesh-base v0 is Base10B, the foundation. Ganesh-base v0.1 is SFT194, the active chat checkpoint and parent for improvements. Ganesh-base v0.2 was Fit30, a retired fine-tune of v0. Preserve legacy checkpoint paths and hashes. Use v0.1 as the sole English baseline and improvement parent.
+DECISION AND USER INTENT
+Improve Ganesh-base v0.1's own weights, starting with useful English conversation
+and contextual corrections, followed by maths, tools/orchestration and CBSE.
+v0.1 is the sole active baseline and improvement parent. The user explicitly
+retired comparisons with v0 and Fit30. Quality takes priority over training
+volume. Keep VM and HTTP off. No automatic training retry or cloud launch is
+pending. Starting a fresh conversation does not authorize a new training run.
 
-CURRENT STATE: v0.1 is the sole local English baseline and improvement parent.
-The pilot uses the v0.1 native chat format, original SSSL attention and original
-control weights. MPS reload reproduced exact logits at lengths 13 and 641 and
-all raw probe replies. Strict baseline 0/9: one completed wrong reply, three
-budget exhaustions, five blocked follow-ups. The 8 train and 8 validation rows
-fit native 2K. No live training. v0.1 reference parity, readiness and 62 tests
-passed. All four v0 archive objects were downloaded by generation and matched
-against the local SHA-256 before the local foundation checkpoint was removed.
-Recovery receipt: docs/ganesh-v0-recovery.json. Historical code commit:
-f89b16c3b6769a09e477ee3fcade7847074a3bdc. Keep v0.1 locally for rollback.
+VERSION MAP AND LOCAL WEIGHTS
+All three versions share the 536,871,738-parameter architecture, 16 layers,
+32,768-token vocabulary, native 2K context, and tokenizer.
+- v0: Base10B foundation, pretrained on 10,000,269,312 tokens. Local weights
+  removed after full generation-pinned GCS readback and SHA-256 verification.
+  Recovery instructions/object generations: docs/ganesh-v0-recovery.json.
+- v0.1: SFT194, active and retained locally at
+  runs/ownbase-budget50-v1/local-candidates/new-base-2k-8epochs.
+  Manifest SHA-256:
+  e99af4fad61379dfe460cc646bd5ceed920e44ff93456a3e5a331b27930edb54
+  Fine-tuned from v0 for 194 updates, 8 epochs over 349 sessions.
+- v0.2: Fit30, retired sibling fine-tune of v0. Fit30-only tracked evidence
+  removed; its local step20/step30 checkpoints moved to macOS Trash.
+  GCS backups were untouched.
+Preserve legacy artifact paths and hashes. Model version numbers do not denote
+checkpoint step ordering. No new version was assigned to the rejected pilot.
 
-LOCAL ENGLISH WINDOW DIAGNOSTIC: exposed probes, no training or deployment
-SFT194 completed four live name/bag turns identically at 2K/4K/8K. It
-invented biographical details, echoed the green correction, then recalled Mira
-but omitted green on the final joint query. The open-ended picnic dialogue
-exhausted even 256 reply tokens on its first turn at every window. Base10B
-failed to finish either opening at all three sizes. Supplied-history name swaps
-isolated recall: SFT194 recovered 2/2 names around 1,925 input tokens (extra
-words), 0/2 at 4,064–4,065 and 0/2 at 8,131–8,132. These are two names in one
-synthetic scenario. Context extension used native RoPE and recomputed attention
-windows in memory. Serving defaults and checkpoint metadata remain at native
-settings. Evidence: reports/ganesh-context-window-check/{basic-dialogue,
-live-256,results}.jsonl; harness: scripts/check_english_context_windows.py.
+LATEST EXECUTED PILOT — CLOSED ON REGRESSION
+On 21 November the user authorized a local bounded English pilot and a before/
+after replay. Contract: configs/english_repair_pilot.json.
+8 reviewed train conversations, 8 validation conversations; batch4, fresh AdamW,
+LR3e-5, 2 epochs, at most4 updates, action delimiter weight3.
+Native chat serialization, original SSSL attention and control weights retained.
+No head calibration or full-attention conversion in this continuation.
+Selection probes: 3 three-turn sessions, 48 reply tokens, raw greedy generation.
+After setup and every update, save/reload verification and behavioral checks.
+Stop on loss of any previously completed/correct reply or two updates without
+gain. Best/last behavior is replayed after reload.
 
-HISTORICAL v0 PILOT: LOCAL CHECKPOINT READBACK VERIFIED; NEVER RUN
-Repairs pushed to main at 964f61b before this work. No Base10B optimizer update.
-Verified the 537M checkpoint after head calibration and switching all 16 layers
-to full causal attention. Restored config and weights into a fresh MPS model.
-All vocabulary logits at all positions matched bit-for-bit on 13- and 641-token
-inputs; the reloaded model also reproduced every raw development frame.
-Transient 2 GB copy removed after verification. Receipts under
-reports/ganesh-sft-repair-v2/english-{baseline,roundtrip}.json.
+Actual result: ONE optimizer update. Stop reason: behavior_regression.
+Original baseline: 0/9 exact passes, 1 complete reply, 3 budget exhaustions,
+5 blocked follow-ups. Step1: 0/9 exact passes, 0 complete replies, 3 budget
+exhaustions, 6 blocked follow-ups. Copper Kites lost its completed reply.
+The original v0.1 remains best and selected. Step1 is rejected.
+This test shows regression under its exact configuration. It cannot establish
+that all further fine-tuning will fail or that the foundation is irreparable.
+Artifacts:
+- reports/ganesh-v01-local-pilot/pilot-result.json
+- runs/v01-english-pilot-20261121/result.json
+- runs/v01-english-pilot-20261121/step-0.pt (parent snapshot)
+- runs/v01-english-pilot-20261121/step-1.pt (rejected candidate)
+The two snapshots are local. A GCS backup of this latest pilot was not performed.
 
-Base10B raw baseline: 0/9 exact replies, 3 first replies exhausted their
-48-token budgets, 6 dependent turns blocked. No independent estimate of memory
-accuracy is possible from these blocked follow-ups. No serving guard or tool
-broker participated. These exposed probes assess short constrained answers;
-fluency and broad conversational competence still require separate evaluation.
+ENGLISH, CONTEXT AND MATHS — OBSERVED BEHAVIOR
+reports/ganesh-v01-local-pilot/TRANSCRIPT.md contains full before/after text.
+before.json and last.json retain token IDs, outputs and runtime statuses.
+Same six user inputs, native2K, greedy, repetition penalty1.3, reply budget128,
+tools disabled. Dog questions share history; other questions start fresh.
+Both checkpoints rambled and answered basic arithmetic incorrectly. After the
+update the neighbour reply also looped. Both dog follow-ups were blocked.
 
-configs/english_repair_pilot.json binds 8 reviewed training and 8 validation
-rows from the repaired splits. At most four updates; batch four, two epochs,
-3e-5 AdamW. Same three 3-turn behavioral probes before calibration, after setup,
-and after every update. Stop immediately on loss of a previously correct or
-properly completed reply, or after two updates without behavior gain. Ties
-favor earlier weights. Best and last must replay all raw frames after reload.
-No automatic retry, release, serving change or cloud launch. Future improvements start from v0.1.
-Local verification: 62 tests passed, including a tiny model run with a scripted
-gain then regression exercising the training stop and both checkpoint reloads.
-The full real-tokenizer preflight and the plan/evaluation harness passed.
-Project executespecv1 inventory was empty.
+RCA: reports/ganesh-v01-local-pilot/RCA.md and termination-diagnostic.json.
+- Inputs occupied99–109 tokens. Input capacity did not cause these failures.
+- The model answered the wrong question before output truncation.
+- With256 reply tokens the dog response had identical first128 tokens and ended
+  at179, still giving naming advice. More output allowed completion but left
+  semantic failure.
+- After supplied correct short answers, assistant-end ranked564 for Pip.,
+ 25559 for25., and8194 for7. These supplied-boundary probes are diagnostic.
+- The parser rejects unfinished assistant frames. BrokerChat marks the session
+  blocked; following turns never reach the model. Their failure cannot measure
+  memory capacity.
+- Historical curriculum: 80 natural sessions contributed32288/43183 supervised
+  targets. Median natural reply152.5tokens;121/190 exceeded128. This supports
+  a style mismatch. The precise contribution of data, optimizer and foundation
+  remains unisolated. See reports/ganesh-base-review-v1/REVIEW.md.
+- The one-update pilot changed multiple training factors relative to historical
+  SFT. Its regression does not identify which factor caused the degradation.
 
-PREVIOUS INPUT AND PARENT CHECKS
-Cleanup pushed to main at eeb619a. Prior cleanup inventory and receipts are in
-that revision. Local Base10B remains at runs/local-readiness-v1/base10b.
-The repaired loader verifies the committed bundle, exact parent and tokenizer.
-Corrected reference-forward differences in GaneshGPT. On MPS, all logits matched
-the pinned reference exactly at 13 and 641 tokens (across the short window).
-Regression test: tests/verify_ganesh_parent_parity.py.
+CONTEXT WINDOW EXPERIMENT
+reports/ganesh-context-window-check/ contains exposed local probes.
+v0.1's four-turn name/bag chat was identical at2K/4K/8K. It invented biographical
+details, acknowledged a green correction, then recalled Mira but omitted green.
+Supplied-history name swaps:2/2 semantically correct near1925 input tokens,
+0/2 near4065,0/2 near8132. Extra wording failed exact-output instructions.
+Only two names in one synthetic scenario. 4K/8K changed inference windows and
+used native RoPE without retraining. There is no accepted longer-context model.
 
-The real tokenizer accepted 1,531 train and 285 validation rows at native 2K.
-All 72+6 prior overflows and one additional train row requiring a 256-token
-generation reserve were shortened at complete reply boundaries. Compared every
-row against eeb619a: retained messages and policies are exact source prefixes.
-Rebuilding reproduced the split and summary hashes. Maximum shifted inputs:
-2,046 train, 1,947 validation. Only derived rows changed; full source histories
-remain available. Counts and hashes: reports/ganesh-sft-repair-v2/summary.json.
-Shortened rows teach fewer late turns; this does not qualify 4K recall.
+CODE AND DATA READINESS
+Core files: ganesh/model.py, cloud_training/ganesh_sft_repair.py,
+ganesh/english_pilot.py, cloud_training/nano_chat_format.py, nano_serve.py.
+CLI loads only the hash-bound active parent.
+v0.1 logits matched the pinned upstream reference on13/641-token probes.
+Checkpoint save/reload reproduced all logits and recorded raw probe replies.
+62 tests passed before the latest pilot. Those tests establish implementation
+checks; they do not establish conversation competence.
+reports/ganesh-sft-repair-v2 has1531 train/285 validation rows. Real tokenizer
+preflight fixed78 overlength rows plus one reply-reserve case by retaining intact
+conversation prefixes. Frozen sources preserved. The selected16 pilot rows
+were also checked with the v0.1 native serializer. Broad corpus counts alone
+do not establish readiness for a larger v0.1 run.
+Mandatory checks are listed in AGENTS.md and docs/HOW_TO_TEST.md.
+Native runtime/tokenizer remain under runs/nanochat-source and
+runs/ownbase-v2-data/tokenizer.
 
-Plan validate/check passed, 59 tests passed, and the nine-category harness
-validated 13 reference prompts and replayed four expected calls. These are
-preflight results. No new model was trained or scored. No accepted chat model.
-GCP inventory for executespecv1 returned zero instances. Local MPS validation
-performed zero Base10B optimizer updates. See docs/HOW_TO_TEST.md to reproduce.
+NEXT SESSION — INVESTIGATE BEFORE ANOTHER PILOT
+1. Read the latest RCA, full raw transcripts, exact pilot contract and actual
+   training loop. Preserve the one-update failure.
+2. Audit whether the selected eight training rows teach concise direct answers
+   and state correction. Review actual serialized inputs, labels, target mass,
+   first-update gradients and effective learning rate. Confirm capability
+   scoring separates grounded meaning, instruction-following and termination.
+3. Propose a specific controlled remediation with a bounded local schedule,
+   measurable held-out English outcomes and regression checks. Do not promise
+   that more data/tokens, a larger context, or termination repair alone solves it.
+4. Any future candidate must be compared against original v0.1 with identical
+   decoding and real generated history. Keep blocked turns in denominators.
+   Exposed prompts remain development evidence; preserve protected release sets.
+5. No retry, larger run, new cap, model promotion or cloud launch is preapproved.
 
-PREVIOUS CAMPAIGN: $30 A100 QUALIFICATION CLOSED AT TIMING GATE; NO PILOT
-See reports/ganesh-english-a100-30/RESULT.md and closeout.json. Readiness pushed as 1fdb78f.
-One A100 ran two qualification updates. Projected 5,654 seconds per arm exceeded
-the frozen 1,350-second limit. No learning arms, restart qualification or quality
-comparison completed. No automatic retry. Required checkpoints and evidence were
-independently read back from GCS before shutdown. Final inventory zero VMs/disks.
-Compute/disk estimate $0.73; final invoice and storage/network costs excluded.
-Local weights and frozen data preserved. 305 English training candidates and 80
-exposed development sessions remain separate from the frozen pilot.
-Previous campaign closeout follows; historical caps are closed.
-Goal: usable English conversation from Own weights, then maths/CBSE. No accepted
-model. The new approved $25 A100 attempt failed infrastructure qualification twice;
-no further retry or training is pending. Closeout evidence is authoritative in
-reports/ganesh-conversation-execution-v1/RESULT.md and cloud-closeout.json.
-VM stopped18Nov05:58:12UTC; dedicated VM/disk deleted after verified backups.
-Project inventory:0VMs/0disks. Compute/disk estimate$2.80; GCS/network and final
-invoice excluded. Cap was not exhausted. See cloud-closeout.json.
-Prior $40 campaign is closed separately. Do not reuse either launch request.
-
-CURRENT LOCAL TOOL DIAGNOSTIC — STOPPED; BOUNDED RCA COMPLETE
-User-stopped full suite remains37of48scenarios; all37 invalid/128tokens, zero native
-call starts. Authorized RCA added one same-prompt512-output probe and3native controls.
-512probe repeats identical first128tokens and remains invalid. Production calculate/
-convert controls terminate at13tokens but make no calls and answer incorrectly;
-greeting control also fails instruction. Exact Fit30 SFT dataset24sessions has zero
-tool-call/observation messages. Missing tool supervision and schema transfer are
-confirmed gaps; no evidence token-budget extension fixes them. Inputs242–249tokens
-fit native2048.4Kinput+4Koutput needs>=8192total; current8K is unqualified. No context
-change applied. See reports/ganesh-tool-crud-v1/RCA.md and rca-conclusions.json.
-Ten mocks/harness preserved;7scripted tests passed. No automatic full-suite resume.
-Next:versioned registry/structured-result training contract, reviewed executable
-lessons, tiny bounded tool fit before larger mixed pilot. No new GPU cap approved.
-No training, cloud/VM/HTTP start, database or weight/frozen-data changes; probesjoined.
-
-CURRENT REVIEWED EXTENSION — BASIC MATHS / DECISIONS / ORCHESTRATION
-User explicitly authorized basic maths authoring alongside English. Separate packet
-complete:67selected of72planned conversations/335assistant turns/11,720targets.
-Maths24/120turns;decisions24/120;orchestration19/95;5orchestration rejects retained
-as evidence, not counted. Full cold CLI per-turn, worker and root-agent reading;
-exact Codex CLI gpt-6.1-terra,up to6jobs,alljoined. No human-review claim.
-190exact maths calculations plus supplemental schedule/retry arithmetic replayed.
-Adverse verification findings fixed;8new mutation tests+29selection tests pass;
-frozen packet validator passes. Both native2K no-call modes/maxprompt1436+256reserve
-pass; no positive-tool,3K/4K or additional memory-qualification claim.
-Packet:runs/ganesh-foundations-extension-v1/reviewed-v1.jsonl
-SHA256:5fb9ef033f3eb8644d9a9a40b3ede612eb201c3cfe108bd7ed60d388cceee1df
-Report:reports/ganesh-foundations-extension-v1/RESULT.md and verification.json.
-Across separate packets:1,093candidate conversations/6,259turns. Existing1,026English
-packet remains byte-identical. Extension candidate-only; English remains primary.
-Curriculum grouping/balancing, admission and positive-tool coverage still outstanding.
-No training, VM/HTTP start, cloud operations or weight/frozen-data changes.
-
-CURRENT LOCAL SOURCING — LOCAL DISK ACTIVE; GCS MIGRATION PAUSED
-Latest user instruction is to use local disk for now. This supersedes the earlier
-post-auth migration/eviction request. Keep payloads local; auth alone triggers nothing.
-No new GPU cap, VM start, training, GCS upload or deletion in this sourcing task.
-reports/ganesh-english-sourcing-v1/STATUS.md and progress.json are current evidence.
-LOCAL REVIEW MILESTONE COMPLETE:1,026selected conversations/5,924assistant turns/
-118,422supervised target positions;5,912distinct normalized assistant texts.
-Canonical packet:runs/ganesh-english-sourcing-v1/scale-1000/reviewed-1000-v1.jsonl
-SHA256:4c19b20fc0de517b5846c203c2d73864923e377085927267283acd52c06c0a8a
-See scale-1000/RESULT.md,selection-manifest.json,verification.json and supervision-analysis.json.
-306of310legacy candidates retained after fresh full-turn review;4defects excluded.
-720new conversations fully reviewed.815total CLI Terra,202earlier parent-authored,
-9public-source Smol synthetic; allsynthetic, provenance preserved. All new generation
-and revisions used exact Codex CLI gpt-6.1-terra; up to8parallel jobs; alljoined.
-CLI evidence binds requested model, not independently observed backend routing.
-401evidence-bound memory probes,2–6intervening exchanges. Content-only gaps33–195
-native tokens,median88; no3K/4K or demonstrated model-memory claim. Correction/memory
-70.9%target mass;14.4%replies start "you could": balance and style remain limitations.
-Adverse review repaired gates for mandatory cumulative revision histories, exact
-review inputs and explicit memory evidence.105targeted integrity/core tests pass;
-frozen validator passes327reference turns/109baseline reviews. Both native2K no-call
-modes pass every turn,maxprompt1765+256reserve=2021; maximum actual reply171targets.
-Final all-pairs lexical audit and172exposed comparators:0exact/0near at0.35. This is
-not exhaustive semantic/pretraining decontamination. Sealed release untouched.
-Legacy310payload byte-identical; selectedFit30 and servingSFT194 fully hashed and
-retained locally. Frozen data unchanged; no model evaluated, trained or accepted.
-Not training-admitted: source/scenario/template grouping, balanced curriculum/dev,
-quality-contract binding, production positive-tool coverage and protected release
-remain separate gates. Fresh GPU readiness and finite cap required before launch.
-Local disk remains authoritative; VM/HTTP off; no GCP operation in this task.
-Foundation metadata audit confirms ClimbMix as actual base source, not FineWeb.
-10.027Btargets prepared vs10.000Bconsumed;16.35%of pre-crop source tokens cropped.
-No causal conclusion from cropping. FineWeb overlap with prior stream UNKNOWN;
-19GBcompressed/31GBraw dedup index not restored locally. No new foundation admission.
-Five source revisions/cards pinned; separate basic maths candidate extension reviewed; training still deferred.
-GCSdestination gs://forge-ownbase-a100-20261110/ganesh-english-sourcing-v1.
-Scoped migration prepared for~285MBpayloads plus compact evidence; five local
-corruption/mutation/eviction/dry-run tests pass; current local policy now also blocks
-migration apply. A later user migration request is required before any upload or
-local eviction. Keep bounded raw caches/new corpus payloads locally. Keep model weights, frozen data and
-compact evidence local. No blanket cleanup or scheduled auth/VM retry pending.
-Commit preparation:538nano tests +5migration-policy tests pass; helper renamed
-nano_loop_harness.py for clean test discovery. Frozen staged hashes preserved.
-
-CURRENT RESEARCHED RECOMMENDATION — 18 NOV SECOND ADVERSE PASS
-reports/ganesh-action-plan-v2/PLAN.md retains earlier research and controller details.
-Current sequencing is superseded by ganesh-next-training-plan-v3/PLAN.md.
-Distinguish infrastructure qualification, learning evidence and product acceptance.
-Preserve the frozen70-session comparison as a diagnostic; it is not a full English
-curriculum. Run it once after repairing actual launcher/controller timing, then
-conditionally prepare a500+500-session reviewed breadth curriculum and separate
-sealed acceptance. No model-quality or data-volume sufficiency guarantee.
-New audit found old controller still pins$25/195min/1500sec backup/720sec per arm;
-worker still120sec checkpoint/900sec qualification/systemd960sec. Helper fix alone
-is insufficient. New execution schema and actual-process fault tests required.
-Current plan proposes$30incremental,270min A100 ceiling, modeled$28.894 including
-margin/reserves; NOT approved or measured completion guarantee. Prior$25/195min
-completion forecast withdrawn. No allocation/retry pending; VM remains off.
-Primary sources researched;32 targeted tests and frozen validator pass again.
-Second adverse pass by same agent, NOT independent review or CUDA qualification.
-
-CURRENT CORPUS AND CONTROLLED PILOT
-Frozen reports/ganesh-conversation-pilot-v1 remains byte-identical: 70 train sessions,
-218 turns/2286 target positions; control33/99/1128; development35/109/916.
-105 distinct trajectories/327 turns author-reviewed; six actual tool calls replayed.
-Synthetic Codex provenance, not organic or independent release. Maximum context672;
-no long-context claim. MPS Fit30 baseline20/104 English turns,2/32 complete English
-sessions (1/32 under stricter borderline judgment), identity0/3, tools0/2.
-Plan remains40 updates/9144 target exposures each arm; family/turn/session exposure
-matched per update; broad max4 exposures/row versus control20. Enabled/disabled
-policy exposure differs slightly: this tests a curriculum mixture, not pure diversity.
-Native2K, batch8192, microbatch1, packing1, seed103, LRmultiplier.25, eagerMuon,
-SDPA deterministic algorithms; same Fit30 parent and optimizer state. No release
-eligibility. Separate hash-bound execution admissions preserve frozen candidate
-admission=false. Frozen fit/release sets unchanged; no pristine release consumed.
-
-IMPLEMENTATION AND ACTUAL FAILURE
-Block replay/controller implemented with exact cursor/identity checks, persistent
-content-only regression guards, separate end loss, and midpoint/best/last retention.
-Initial218 local tests and preflights passed. Qualificationv1 failed before updates:
-worker backup prefix lacked /checkpoints; mocked tests missed journal validation.
-Original runtime/failure preserved. CLI now validates namespace before model load;
-real worker-prefix test added;219 local tests passed. Separate v2 runtime deployed.
-Qualificationv2 completed continuous2 updates and split_first1 update, then failed
-checkpoint publication: 120-second checkpoint reserve left72 seconds for payload
-copy, which timed out. Three disposable qualification updates total; zero English
-pilot updates. No split resume/comparison, signal drill, upload-rejection drill or
-new generation assessment completed. No numerical/model-learning conclusion follows.
-The 15-minute qualification forecast and checkpoint allowance were inadequately
-validated. This is an orchestration/planning defect, not evidence the corpus failed.
-After second failure: HOLD, join writers, back up and stop; no automatic extra retry.
-
-RECOVERY AND LOCAL-ONLY REMEDIATION
-All four checkpoint bundles (continuous0/2, split0/1) independently downloaded and
-SHA-verified in GCS. Interrupted split1 published under separate recovery namespace;
-original failure journal remains intact. Compact evidence archive and receipt also
-GCS-readback verified and downloaded/hash-verified locally. See recovery-backups.json
-and local-evidence-readback.json. Existing local Fit30/default weights preserved;
-HTTP remains off and serving default unchanged. No new model accepted.
-Local-only deadline fix now validates finite timeout before side effects and shares
-one absolute deadline across validation/upload/readback.222 tests pass (212 regression
-plus10 controlled). This fix was NOT deployed or GPU-qualified; archived runtimev2
-remains exact evidence of the failed execution. Frozen packet validator passes.
-
-REMAINING GATES BEFORE ANY NEW GPU ATTEMPT
-Do not merely enlarge epochs, retry count, or budget. Rebuild an immutable runtime
-with deadline fix; test actual subprocess/upload timeout and recovery paths. Account
-for cold model loads, all checkpoint hashes/copies/readbacks and evaluation passes in
-a revised measured wall-clock forecast. Retain bounded CUDA2-vs1+restore+1, signal and
-upload-fault gates; no model pilot until all pass. Provider scheduled-STOP fault remains
-unproven by this normal shutdown. Reconcile fresh lease and finite cap before launch.
-Then run both frozen40-update arms and full117-turn development/protected reviews
-for parent and retained snapshots; unmatched/early-stop arms cannot claim primary GO.
-No larger cap or conversation improvement is justified by these infrastructure failures.
-
-ACTUAL TRAINING AND FULL REVIEW
-VMganesh-a100-1117-203113,us-central1-c,A10040: fit ran17Nov22:23:10UTC to~22:41UTC.
-Stopped at30updates because seven persistent development guards fired: aggregate,
-preferences/social_response/grounding/state/clarification/conversation_memory.
-Best-loss20CE3.2039487; last30devCE4.0737081; lasttrainloss0.56719.
-13,120replayed targets =20exposures of656unique assistant target positions in24
-training sessions. Logged update intervals total23.899seconds; exclude evaluation,
-packing, I/O and setup. Infrastructure/qualification dominated VMtime; this was not
-substantial broad English training. Repeating unchanged is poor use of budget.
-Native2K, packing1, LRmultiplier.25,64updatesAND64epochs caps, evalevery5 unchanged.
-Original failed controller/guard states preserved. No curriculum training ran.
-
-All396English turn records read and reviewed, same-agent NOT independent release:
-fit0/16/20 each0/72turns,0/24sessions; last30=64/72turns,21/24sessions.
-Development0/20 each0/36; last30=2/36turns,0/12complete passing sessions.
-Frozen fit gate requires>=23/24passing sessions AND complete valid actions on all
-turns. It fails. Last30learns exact examples but generalization remains poor.
-All24protected tool records also reviewed:0/8at0/20/30, no actual tool calls.
-Last30acknowledges corrected Mysuru then reverts to Nashik. Positive tool training
-was deliberately excluded; no claim this regressed from a capable baseline.
-Raw frames, blocked followups and invalid actions remain in full denominators.
-Evidence/reviews: reports/ganesh-a100-cap40-v1/assessment/ and ENGLISH_RESULT.md.
-
-MODEL-LEARNING DIAGNOSIS
-Assistant-end supervision exists; no missing-mask bug established. Model internally
-casts compute dtype; absent autocast wrapper is not evidence of train/serve mismatch.
-Reference-prefix end-token top1:0/72fit+0/36dev at0and20;65/72fit+26/36dev at30.
-Baseline median end probability~5e-13fit, median rank32721/32768. Best-loss20had not
-learned termination. CEguard firing is not proof generated behavior worsened;30
-is better on these suites. First-epoch seeded packed EOScounts match isolated0/0/65;
-packing does not explain this termination pattern. Packed diagnostic contentCE:
-2.3325/.1954/.0041 at0/20/30; endCE28.6148/10.5406/3.9751. Median raw endlogit
--42/-40.5/-8.4063; softcapderivative.0147/.0179/.7416. Strongly suppressed endings
-adapt late. This is not proof of a sole cause or a fix for unseen conversation.
-18Nov deeper reassessment: isolated dev CONTENT CE2.789902(base),2.639400(20),
-3.939904(30), while EOSCE28.829655/11.580472/5.788230. Content worsened~49%from20to30;
-the guard caught genuine deterioration. Do NOT disable it or blindly boost EOSloss.
-Confirmed SFT retains base optimizer moments; whether that impedes adaptation is
-unproven. Earlier v2curriculum31sessions/95assistantmessages was only a seed pilot.
-Second adverse review18Nov: saved EOSoptimizer moments are negligible at base;
-stale EOSmoments do NOT support optimizer-reset as the first remedy. Shared-state
-and step-counter effects remain untested. Local six-pair counterfactual probe:
-base10B/fit30/SFT194 each2/6plain pairs pass; chat1/6bymean-token scoring
-(fit30=2/6byjointscore).72records; supplied-choice likelihood, NOT free generation
-or independent release. No clear parent winner; weak state tracking extends beyond
-chat framing, but tiny panel cannot establish a capability ceiling.
-18Nov matched GENERATED comparison completed:576single-turn records plus216
-three-turn rollout records, all reviewed. Base10B/fit30/SFT194 plain core41/45/45
-of96; native core13/43/32of96. Native valid0/81/12; native clean0/27/0of96.
-Fit30has41core-wrong answers among81valid native frames. Reversed pairs both
-core-correct:plain13/16/15of48, native3/15/8of48. Only8fit30native pairs clean.
-Allthree models:0/12complete clean native rollout sessions; blocked turns24/18/22
-of36. Fit30 valid Sunday->Monday conversation still answersSunday. This demonstrates
-state error without format blockage. Panel is short-context/acknowledgement-heavy;
-no long-context ceiling or release claim. Base/SFT194 reviewed by fresh-context
-subagent; fit30 by primary with selected calibration, NOT blinded human release.
-Next hypothesis: broader reviewed contextual-conversation SFT with fit30 as a
-provisional experimental parent and equal-exposure narrow replay control. No
-optimizer reset/EOS-only fix/bulkpretraining justified as first remedy. Parent
-choice is supported by short answers only; full conversations still fail. If both
-arms fail, diagnose shared parent/optimizer/objective before inferring foundation
-insufficiency. Keep baselineweights/default unchanged. New corpus/contract/finite
-cap remain required; the reviewed candidate and exact offline schedule now exist
-in ganesh-conversation-pilot-v1. Runner/controller were integrated subsequently,
-but new execution timing repair remains blocked as described above. Frozen fit and
-prior failed guards remain unchanged; separate pilot-only admission is not release.
-Evidence: reports/ganesh-a100-cap40-v1/assessment/generated-comparison/RESULT.md,
-summary.json, per-record labels and verification.json. All792raw records and
-exactprefix/ID/parser/manifest checks pass; local inference completed, VM/HTTP off.
-300-500sessions and proposed70/50or90/80percent thresholds remain planning
-suggestions, not sufficient-data claims or approved gates. No weights modified.
-Do not clear old guards, silently change thresholds, or increase epochs/LR/retries.
-
-RUNTIME / QUALIFICATION
-Explicit eager Muon selected and checkpoint-identity-bound; compiled remains default.
-Runtime3413ab059fe05ebb301f3021737ad1f960a5e625bc34e6be385013775702b55b.
-Controller spec2a55e9e06267607f0359a723af6133506db57fa4a8e9ed3be8ed56b575e138ee.
-209local tests passed; frozen data unchanged;30deployed source/data hashes rechecked
-locally after run. Earlier compiled fresh-process mismatch preserved, not solecause.
-Eager actual2vs1+GCSrestore+1:159tensors/1,409,489,630elements exact; realSIGTERM
-rollback/resume, trace boundaries, captured fresh-process replay and realGCS401
-rejection/no-commit/refusedresume verified. All required qualification GCSreadbacks
-passed; original/eager evidence archives also locally hashverified.
-Original90min probe forecast failed and remains false; measured forecast was accepted
-against actual120min runner before FIRSTpilot with time/backup reserve. No numerical,
-reply-budget or conversation threshold relaxed. Instrumentation corrections required
-no additional learning updates. Detailed qualification history in campaign reports.
-
-CLOSEOUT / COST / BACKUPS
-All4fit bundles0/16/20/30 independently GCSreadbackverified, plus raw probes,
-termination/packing evidence, full reviews, source and control receipts. Finalreview
-archiveSHA4e7dfe97446ff34f0a309277b7e1f81da8176be6cd83a40ec4e4c62a9d12ca1a.
-GCSroot gs://forge-ownbase-a100-20261110/ganesh-a100-cap40-v1/ganesh-a100-1117-203113/.
-Best20andlast30fully downloaded/hashverified locally; last30MPS3turn exposed
-appointment-state smoke passes (Friday->Sundayatfour->Sundayatsix). Not acceptance.
-HTTPoff; prior serving default unchanged. All GPU writers joined before normalSTOP.
-GCP rejected shortening terminationTime whileRUNNING. Original fixed03:05:59UTC
-STOP was not observed: scheduled-stop fault test remains UNPROVEN. NormalAPIstop
-observed17Nov23:15:10.675UTC; then dedicated VM/disk removed after verified backups,
-under existing cleanup authority. Fresh project inventory0VMs/0disks. No sole copies
-removed. Never report this normalSTOP as a passing scheduled-provider fault drill.
-Estimated cumulative compute/disk$10.61including priorL4compute. Storage/network and
-settled billing remain separate; conservative margin+reserves envelope~$20.59<$40.
-Remaining cap is not authorization to bypass the failed fit gate or restart blindly.
-Retirement/backup/cost receipts under reports/ganesh-a100-cap40-v1/.
-
-PRECEDING L4 EVIDENCE (NOT A100QUALIFICATION)
-reports/ganesh-l4-cap20-v1/STATUS.md and REPLAY_ENV_RCA.md. Actual2updates vs
-1+GCSrestore+1 fullstate EXACT PASS:159tensors/1,409,489,630elements, zero mismatch
-or nonfinite, equal qualityloop. Actual Muon capture inputs/outputs/context equal.
-Replay stopped on omitted CUBLAS_WORKSPACE_CONFIG restoration; fixed and regression
-tested locally. All3distinct checkpoints and complete rawcapture/log archive
-readback verified; archive downloaded locally and both capture payloads verified.
-VM/disk retired after backups. Prior VMcompute estimate$0.53665, disk/GCSextra;
-billingunsettled. Originalruntime preserved for original capture sourceidentity.
-No English pilot or model promotion yet. Historical A100mismatch remains unresolved.
-
-HISTORICAL QUALIFIED RUNTIME / V2 PACKET — NOT NEW PILOT READINESS
-reports/ganesh-controller-v1/READINESS.md and ADVERSARIAL_REVIEW.md.
-Original controller suite202tests passed; current A100authorization/replay/retainVM/eager suite209passes.
-The unapproved dispatch test returns hold_gate. Six-task
-controller integrates fit/train/probes/full semantic reviews and curriculum pilot.
-Immutable input/code hashes, durable intent, restart barriers, output checks,
-machine-wide writer lock and bounded child termination are enforced. Provisioning
-and live qualification remain separate supervised steps. Same-agent review is not
-independent acceptance. Local evidence does not establish CUDA/GCS/providerSTOP.
-
-REVIEWED SEED CURRICULUM
-reports/ganesh-english-curriculum-v2/:31train sessions/91turns/1052unique target
-positions;16dev/47turns/496reference targets. Full138turn review;6tool replays.
-Both no-call modes and positive calls. Identity45targets/4.28%;3train/2dev examples.
-Codex synthetic only; no new organic admission. Exposed development, overlapping
-abstract structures, short context<=638tokens: NOT pristine release or broad English.
-Seven actual updates in3epochs,25packed rows,3156replay targets; ceiling64updates.
-v1 rejected before training for identitymass>5%; compact audit retained.
-All41existing frozen hashes unchanged;11new curriculum hashes verified.
-Identity declared, reviewed subset admitted to pilot; NOT trained/weightverified.
-
-ORIGINAL CONTROLLER RUNTIME / PRE-FIX LOCAL READINESS
-runs/ganesh-controller-v1/runtime-qualified-local.tar.gz
-SHA25631d393da1a4cf9ffb663368adad7d1a7062b68068ae318bc8eb36d4f86ce354d
-278322481bytes;155members;30adapter modules, extracted/readback verified.
-Data packet47509bytes SHA2563c19f919e81406fe8f1d68254afec0b66c7dde5db15f55ecdacdee5b7f6bf794.
-No sealed release included. Both integrated validate-only preflights pass.
-Base10B/default194payloads verified; selected local weights retained unchanged.
-Superseded runtime archives removed only after current runtime verified; see cleanup.json.
-
-REMAINING CLOUD / ACCEPTANCE GATES
-The$40A100campaign is CLOSED. No active allocation or reusable launch authorization.
-Eager CUDA exactrestart, signal recovery, GCSrestore/rejection evidence passed;
-compiled mismatch remains historical evidence, not an unresolved eager restart gate.
-Normal APISTOP completed after backups; scheduled-providerSTOP fault observation
-remains UNPROVEN and required before release. Do not relabel the normal stop.
-Frozenfit24/12sessions failed; no curriculum dispatch allowed under that contract.
-A different learning experiment requires prospectively reviewed/versioned gates,
-readiness receipts and a fresh finite approved budget/reserve. No automatic epoch,
-LR, retry, budget or threshold extension. Two failedpilots -> HOLD.
-Pilot completion cannot authorize release. Independent protected review and local
-MPSqualification required before promotion. Verify backups before normalshutdown;
-finiteleaseSTOP still applies on backupfailure with recoverydisk preserved.
-
-RCA AND CURRENT MODEL QUALITY
-reports/ganesh-base-review-v1/REVIEW.md; raw probes, data-audit and manualreview.
-Completed SFT349sessions/43183assistant targets;80natural sessions supply32288
-(74.77%)targets.190disabled-no-call,321enabled-call, ZEROenabled-no-call turns.
-Natural replies median152.5tokens;121/190exceed128. Curriculum/style mismatch real;
-not proof of sole cause.30exploratory raw outputs include repeated controls and
-framing ablations, not30independent benchmark questions. SFT194partially recalls
-supplied-history facts but often fails correction; removing policy improved one
-paired case, not general English. Best-lossSFT50also fails basic instructions.
-No model has passed conversation acceptance. Nativecontext2048, not4K.
-
-OPTIMIZER DIAGNOSIS
-reports/english-reassessment-v1/trace-analysis.json and PLAN.md.
-First12boundaries of firstupdate match; resumedsecond update first differs AFTER
-optimizer.step despite matching recorded pre-step inputs/gradients/state.16projection
-weights/1secondmoment differ, maxabs4.3847e-6; devCEdifference~.00431%; zero guard
-strikes. Not causal proof of broad conversation failure or checkpoint corruption.
-reports/optimizer-capture-v1/READINESS.md: actual Muon group capture/replay local
-harness;2GiBcapture cap, one group at update0or1, explicit diagnostic/trace flags.
-CPUcapture/replay controls pass, eager/compiled differ repeatably; not failingGPU
-inputs or CUDAreadiness. Actual production-shape A100 capture now completed; see current decision above.
-
-LOCAL WEIGHTS — PRESERVE
-New failed-diagnostic best20/last30:
-  runs/ganesh-a100-cap40-v1/local-fit/step-00000020
-  manifest79900db3f94657885f5ce7f6ccbc5114a4b20157728ec856c2ffb8276940f1e6
-  runs/ganesh-a100-cap40-v1/local-fit/step-00000030
-  manifest70075d157bb3a1bfa96866b3a5737d41037f416ce54b961b2ed0d5f16aa13145
-  Both fullGCS/localreadbacks; last30MPS3turnsmoke passes; NOTaccepted/promoted.
-base10B: runs/local-readiness-v1/base10b
-  manifest7d803e32928ca9ecc1fe38bf7d47c54bca80c0996d6bb006b718cfd851975e53
-SFT50: runs/quality-rca-v1/step-00000050
-  manifestff051a947bfeefc11ca7679aa5e785baaec04d103e466c89d8be3cb87ed490b1
-Default experimentalSFT194: runs/ownbase-budget50-v1/local-candidates/new-base-2k-8epochs
-  manifeste99af4fad61379dfe460cc646bd5ceed920e44ff93456a3e5a331b27930edb54
-Also retained: literal-state-repair-v1 step605; english-a100-v1 diagnosticstep2,
-reference-step1 and signal-resumed-step1. No serving default changed.
-Tokenizer: runs/ownbase-v2-data/tokenizer
-  SHAad777bb448ea8fcf115835548596f9303f3ee5e85a014b0bb315567091080cc5
-Pinned upstream: runs/nanochat-source revision92d63d4e8bb4df75c3b71618f31ddde2378b2bcd.
-
-CLOUD RETENTION AUTHORITY / PRIOR CLEANUP
-reports/gcp-cleanup-20261117/REPORT.md and own-plan.json are retention authority.
-All4VMrecords/3disks(500GiB) deleted after required backups verified. Own obsolete
-85objects/258.042GiB removed;11selected/reference/mismatch bundles plus corpus and
-compact evidence retained (~62.797GiB). Historical legacy Ganesh buckets deleted;
-not the Own-lineage checkpoints now named Ganesh-base. Laxmi exactduplicates removed
-with restore maps; unique/opaque archives retained.5supersededsecretversions
-removed,14latest retained. Own blanket30day deletion lifecycle removed.
-Cleanup receipts retain hashes/readbacks; do not delete unverified solecopies.
-Account historical costs/inventory: reports/gcp-cost-audit-v1/REPORT.md (precleanup).
-LatestA100run stopped16Nov18:38:53UTC, computeestimate$2.2077plus unreconciled other
-charges. Retainedstorage continues billing; no fresh settlement/costquote claimed.
-
-FROZEN / SOURCE REVIEW RULES
-corrective-corpus-v1 immutable; existing4Kpilot<=10updates; release single-use.
-Existing4Kcandidate full development61sessions/232turns; no partial-shard pass.
-New English diagnostic does not authorize4Krelease or production data admission.
-OASST reviews retained only4two-turn candidates/595targets, unadmitted; recent
-correction/delayed-memory sweeps yielded no acceptable additions. Source counts
-are not trained targets or quality gains. See reports/oasst-*/RESULTS.md.
-Englishfirst, then maths, then CBSE. No release exposure for exploratory selection.
-
-HISTORICAL NEXT — PRECEDING $40 ATTEMPT (CURRENT $25 STATUS ABOVE)
-All learning/assessment/backup/retirement work in the preceding bounded attempt is complete.
-Fit gate failed. No automatic training,
-curriculum dispatch or newVM. Next intervention needs a versioned termination/
-English learning design, not more GPUqualification or blind fit repetition.
-reports/ganesh-a100-cap40-v1/ENGLISH_RESULT.md records evidence and remediation.
-ScheduledSTOP fault observation remains unproven; no release acceptance.
+GIT AND RECOVERY
+Branch main; last pushed commit when this handoff was written:
+5df17cef7847c23b3f889b6491f1b982608f8e59.
+Pre-retirement historical source commit:
+f89b16c3b6769a09e477ee3fcade7847074a3bdc.
+GitHub also holds recovery revision964f61baf959b353522679b0ef1aa39afb5efa78.
+Git restores tracked code and evidence. Checkpoint payloads require local/GCS
+artifacts. The latest-pilot reports, this handoff and reconciled A0 execution status are
+included together in the fresh-start handoff commit on main.
+Cloud was not used for the latest local pilot. Live GCP inventory has not been
+requeried for this handoff; historical zero-VM reports are dated observations.
