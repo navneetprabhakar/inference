@@ -19,7 +19,7 @@ import shutil
 import sys
 import tempfile
 
-from ganesh_core import MODEL_CREATOR, MODEL_NAME, SPECIAL_TOKENS, VOCAB_SIZE
+from ganesh_core import CREATOR as MODEL_CREATOR, MODEL_NAME, SPECIAL_TOKENS, VOCAB_SIZE
 from ganesh_core.tokenizer import DEFAULT_VOCAB_PATH, PAT_STR
 
 ROOT = Path(__file__).resolve().parents[1]
