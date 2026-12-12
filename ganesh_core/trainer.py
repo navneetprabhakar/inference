@@ -30,16 +30,55 @@ from ganesh_core.tokenizer import GaneshTokenizer, IGNORE_INDEX
 LOG = logging.getLogger(__name__)
 
 
+def compute_intra_doc_positions(
+    input_ids: torch.Tensor,
+    labels: torch.Tensor,
+    *,
+    bos_id: int = 32759,
+    pad_id: int = 32767,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Isolate `<|bos|>` documents inside packed pretrain windows, reset RoPE `pos_ids` to 0,
+    and mask cross-document `<|bos|>` boundary targets so attention and loss never bleed across documents.
+    """
+    is_bos = input_ids == bos_id
+    is_pad = input_ids == pad_id
+    doc_ids = torch.cumsum(is_bos.to(torch.long), dim=0)
+    idx = torch.arange(input_ids.numel(), dtype=torch.long, device=input_ids.device)
+    starts = torch.where(is_bos, idx, torch.zeros_like(idx))
+    pos_ids = idx - torch.cummax(starts, dim=0).values
+    doc_ids = torch.where(is_pad, torch.full_like(doc_ids, -1), doc_ids)
+    pos_ids = torch.where(is_pad, torch.zeros_like(pos_ids), pos_ids)
+    masked_labels = torch.where(
+        (labels == bos_id) | (labels == pad_id) | is_pad,
+        torch.full_like(labels, IGNORE_INDEX),
+        labels,
+    )
+    return masked_labels, pos_ids, doc_ids
+
+
 class PretrainShardDataset(Dataset):
     """Lazy mmap windows; adjacent windows overlap by one target token.
 
     Incomplete tails are discarded independently per shard. No shard-sized copy
-    or corpus-sized permutation is allocated.
+    or corpus-sized permutation is allocated. When `isolate_docs=True` (default),
+    each `<|bos|>` boundary starts an isolated `doc_id` with 0-based `pos_ids`
+    and masks cross-document `<|bos|>` targets with `IGNORE_INDEX`.
     """
-    def __init__(self, directory: str | Path, seq_len: int):
+    def __init__(
+        self,
+        directory: str | Path,
+        seq_len: int,
+        *,
+        isolate_docs: bool = True,
+        bos_id: int = 32759,
+        pad_id: int = 32767,
+    ):
         if seq_len < 1:
             raise ValueError('seq_len must be positive')
         self.seq_len = seq_len
+        self.isolate_docs = isolate_docs
+        self.bos_id = bos_id
+        self.pad_id = pad_id
         self.paths = sorted(Path(directory).rglob('*.u16'))
         self.ends = []
         self.strides = []
@@ -72,7 +111,14 @@ class PretrainShardDataset(Dataset):
         chunk = torch.from_numpy(np.array(self.maps[shard][offset:offset + self.seq_len + 1], dtype=np.int64))
         if int(chunk.max()) >= 32768:
             raise ValueError(f'Out-of-vocabulary token in {self.paths[shard]}')
-        return {'input_ids': chunk[:-1], 'labels': chunk[1:]}
+        input_ids = chunk[:-1]
+        raw_labels = chunk[1:]
+        if not self.isolate_docs:
+            return {'input_ids': input_ids, 'labels': raw_labels}
+        labels, pos_ids, doc_ids = compute_intra_doc_positions(
+            input_ids, raw_labels, bos_id=self.bos_id, pad_id=self.pad_id
+        )
+        return {'input_ids': input_ids, 'labels': labels, 'pos_ids': pos_ids, 'doc_ids': doc_ids}
 
 
 class SFTConversationDataset(Dataset):
@@ -218,6 +264,7 @@ class TrainConfig:
     milestone_steps: tuple[int, ...] = ()
     rolling_keep: int = 2
     pack_sft: bool = False
+    isolate_pretrain_docs: bool = True
     gradient_checkpointing: bool = False
 
 
@@ -342,9 +389,9 @@ def _run_training(cfg, device, world_size, rank, local_rank) -> dict:
     tokenizer = GaneshTokenizer() if cfg.mode == 'sft' else None
     root = Path(cfg.data_dir)
     if cfg.mode == 'pretrain':
-        train = PretrainShardDataset(root / 'train', cfg.seq_len)
+        train = PretrainShardDataset(root / 'train', cfg.seq_len, isolate_docs=cfg.isolate_pretrain_docs)
         val_dir = root / 'val' if (root / 'val').is_dir() else root / 'validation'
-        val = PretrainShardDataset(val_dir, cfg.seq_len)
+        val = PretrainShardDataset(val_dir, cfg.seq_len, isolate_docs=cfg.isolate_pretrain_docs)
     else:
         raw_train = SFTConversationDataset(root / 'train.jsonl', tokenizer, cfg.seq_len)
         raw_val = SFTConversationDataset(root / 'val.jsonl', tokenizer, cfg.seq_len)
@@ -658,7 +705,11 @@ def main():
     for name, value in asdict(defaults).items():
         flag = '--' + name.replace('_', '-')
         if isinstance(value, bool):
-            parser.add_argument(flag, action='store_true', default=value)
+            parser.add_argument(
+                flag,
+                action=argparse.BooleanOptionalAction if value else 'store_true',
+                default=value,
+            )
         elif name == 'milestone_steps':
             parser.add_argument(flag, type=lambda text: tuple(int(x.strip()) for x in text.split(',') if x.strip()), default=value)
         else:

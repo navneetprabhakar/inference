@@ -27,9 +27,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 DEFAULT_RELEASE_TARGETS: tuple[tuple[str, str, str], ...] = (
     (
-        "checkpoints/ganesh-base-360m-pretrained-v2",
+        "checkpoints/ganesh-base-360m-pretrained-v3-2b",
         "ganesh-base",
-        "100% from-scratch 360.8M dense causal Transformer foundational base model (24 layers, 4K context, 11.57B pretraining tokens).",
+        "100% from-scratch 360.8M dense causal Transformer foundational base model (24 layers, 4K context, Per-Segment FlashAttention-2, 13.55B total pretraining tokens including +1.98B 4-pillar continual base).",
     ),
     (
         "checkpoints/ganesh-base-360m-instruct-v2.2",
@@ -104,13 +104,12 @@ tags:
 
 ## Evaluation Snapshot (`{release_tag}`)
 
-| Benchmark Suite | `ganesh-instruct` (`{release_tag}`) |
+| Benchmark Suite | Score |
 | :--- | :---: |
-| 6-Pillar Foundational Macro (`ganesh_core.evaluator`) | **`82.92%`** |
-| 240-Case Held-Out Raw-Greedy OOD (`ganesh_core.eval_ood`) | **`35.42%` (`85/240`)** |
-| 20 Targeted Failure-Mode Probes | **`80.00%` (`16/20`)** |
-| 40-Case Multi-Turn Sentiment & Tone (`ganesh_core.eval_sentiment`) | **`87.50%` (`35/40`)** |
-| 70-Case Strict Unseen Multi-Turn Audit (`ganesh_core.eval_strict_7pillar`, per-turn / all-turn case) | **`61.36%` / `17.14%`** |
+| Locked Blind Set C (`40` 4–5 turn dialogues / `190` turns, **raw `ganesh-base`**, 0 SFT steps) | **`73.7%` turns (`140/190`) / `27.5%` cases (`11/40`)** |
+| Pretraining Validation Loss (`ganesh-base`, `+1.98B` continual 4-pillar base) | **`1.7238`** (down from `2.1722`) |
+| 6-Pillar Foundational Macro (`ganesh-instruct` prior staging) | **`82.92%`** |
+| 40-Case Multi-Turn Sentiment & Tone (`ganesh-instruct` prior staging) | **`87.50%` (`35/40`)** |
 
 ## Quickstart (`ganesh_core`)
 
@@ -295,6 +294,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tag", default="v0.2", help="Git release tag to create on Hugging Face Hub (default: v0.2).")
     parser.add_argument("--base-checkpoint", type=Path, default=ROOT / DEFAULT_RELEASE_TARGETS[0][0])
     parser.add_argument("--instruct-checkpoint", type=Path, default=ROOT / DEFAULT_RELEASE_TARGETS[1][0])
+    parser.add_argument("--only", choices=("all", "base", "instruct"), default="all", help="Publish both repos or only base/instruct.")
     parser.add_argument("--dry-run", action="store_true", help="Validate checkpoints and print staged private repo plan.")
     parser.add_argument("--allow-public", action="store_true", help="Explicitly create public repos (default is strictly private).")
     parser.add_argument("--self-test", action="store_true", help="Run hermetic staging unit test.")
@@ -303,10 +303,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.self_test:
         return self_test()
 
-    targets = [
-        (args.base_checkpoint, "ganesh-base", DEFAULT_RELEASE_TARGETS[0][2]),
-        (args.instruct_checkpoint, "ganesh-instruct", DEFAULT_RELEASE_TARGETS[1][2]),
-    ]
+    targets = []
+    if args.only in ("all", "base"):
+        targets.append((args.base_checkpoint, "ganesh-base", DEFAULT_RELEASE_TARGETS[0][2]))
+    if args.only in ("all", "instruct"):
+        targets.append((args.instruct_checkpoint, "ganesh-instruct", DEFAULT_RELEASE_TARGETS[1][2]))
     return publish(args.namespace, targets, release_tag=args.tag, private=not args.allow_public, dry_run=args.dry_run)
 
 

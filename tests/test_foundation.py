@@ -329,6 +329,109 @@ class TestGaneshFoundation(unittest.TestCase):
             self.assertEqual(res["step"], 2)
             self.assertTrue(Path(res["checkpoint"]).is_dir())
 
+    def test_08_stage0_pretrain_intra_doc_isolation_verifiers_and_v3_packer(self) -> None:
+        import numpy as np
+        from ganesh_core.base_v3_packer import extract_openstax_stem_documents
+        from ganesh_core.dpo import DPODataset
+        from ganesh_core.trainer import PretrainShardDataset, collate_batch
+        from ganesh_core.verifiers import (
+            RolloutVerifySpec,
+            collect_onpolicy_dpo_pairs,
+            verify_math_turn,
+            verify_mcp_tool_turn,
+            verify_state_snapshot_turn,
+        )
+
+        cfg = GaneshConfig(
+            vocab_size=self.tok.vocab_size,
+            d_model=64,
+            n_layer=2,
+            n_heads=4,
+            n_kv_heads=2,
+            ffn_dim=128,
+            max_seq_len=128,
+        )
+        model = GaneshLM(cfg).eval()
+
+        # 1) Exact mathematical proof of PretrainShardDataset intra-doc attention isolation & RoPE reset
+        doc_a1 = [self.tok.bos_id, 111, 222, 333, self.tok.eos_id]
+        doc_a2 = [self.tok.bos_id, 999, 888, 777, self.tok.eos_id]  # completely different prefix tokens
+        doc_b = [self.tok.bos_id, 401, 402, 403, 404, 405, self.tok.eos_id]
+        tail = [self.tok.bos_id, 501, 502, 503, 504, self.tok.eos_id]
+        seq_len = 16
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            d1, d2 = root / "s1", root / "s2"
+            d1.mkdir()
+            d2.mkdir()
+            np.asarray((doc_a1 + doc_b + tail)[: seq_len + 1], dtype="<u2").tofile(d1 / "shard_0000.u16")
+            np.asarray((doc_a2 + doc_b + tail)[: seq_len + 1], dtype="<u2").tofile(d2 / "shard_0000.u16")
+
+            ds1 = PretrainShardDataset(d1, seq_len)
+            ds2 = PretrainShardDataset(d2, seq_len)
+            b1 = collate_batch([ds1[0]], pad_id=self.tok.pad_id)
+            b2 = collate_batch([ds2[0]], pad_id=self.tok.pad_id)
+
+            # Boundary target `<|bos|>` must be masked to IGNORE_INDEX
+            self.assertEqual(int(b1["labels"][0, len(doc_a1) - 1].item()), IGNORE_INDEX)
+            # RoPE pos_ids must reset to 0 at doc_b's `<|bos|>`
+            self.assertEqual(b1["pos_ids"][0, len(doc_a1) : len(doc_a1) + len(doc_b)].tolist(), list(range(len(doc_b))))
+
+            with torch.no_grad():
+                logits_1 = model(b1["input_ids"], pos_ids=b1["pos_ids"], doc_ids=b1["doc_ids"])
+                logits_2 = model(b2["input_ids"], pos_ids=b2["pos_ids"], doc_ids=b2["doc_ids"])
+                standalone_b = model(torch.tensor([doc_b], dtype=torch.long))
+
+            s_start, s_end = len(doc_a1), len(doc_a1) + len(doc_b)
+            # Zero cross-document bleed when prefix doc_a changes completely, and exact match to standalone position-0 run
+            self.assertLess((logits_1[0, s_start:s_end] - logits_2[0, s_start:s_end]).abs().max().item(), 1e-5)
+            self.assertLess((logits_1[0, s_start:s_end] - standalone_b[0]).abs().max().item(), 1e-4)
+
+            # 2) Equation/code-preserving CNXML extraction check
+            cnxml_dir = root / "openstax"
+            cnxml_dir.mkdir()
+            (cnxml_dir / "index.cnxml").write_text(
+                '<document xmlns="http://cnx.rice.edu/cnxml" xmlns:m="http://www.w3.org/1998/Math/MathML">'
+                "<title>Ohm and Loops</title><content><para>Voltage obeys "
+                "<m:math><m:mrow><m:mi>V</m:mi><m:mo>=</m:mo><m:mi>I</m:mi><m:mo>⋅</m:mo><m:mi>R</m:mi></m:mrow></m:math> "
+                "across a linear resistor in steady state when temperature stays constant across measurements.</para>"
+                '<code data-lang="python">v = i * r\nprint(v)</code></content></document>',
+                encoding="utf-8",
+            )
+            extracted = list(extract_openstax_stem_documents(cnxml_dir, self.tok, min_chars=40))
+            self.assertEqual(len(extracted), 1)
+            self.assertIn("V = I * R", extracted[0][0])
+            self.assertIn("```python", extracted[0][0])
+
+            # 3) Python verifiers + on-policy DPO pair collection check
+            self.assertTrue(
+                verify_math_turn(
+                    {"kind": "text", "thought": "1) 15 - 9 = 6\n2) 7 * 6 = 42", "content": "42", "ended": True},
+                    expression="7 * (15 - 9)",
+                )[0]
+            )
+            self.assertFalse(
+                verify_state_snapshot_turn(
+                    {"kind": "text", "content": "port=7443 (old 6100)", "ended": True},
+                    current_state={"port": 7443},
+                    overwritten_old_values=[6100],
+                )[0]
+            )
+            spec = RolloutVerifySpec(
+                category="chat_smoke",
+                prompt_messages=[{"role": "user", "content": "Reply briefly."}],
+                tools=None,
+                verifier_kind="chat",
+                verifier_kwargs={},
+            )
+            onpol = collect_onpolicy_dpo_pairs(model, self.tok, [spec], num_rollouts=3, max_new_tokens=8, max_seq_len=128)
+            self.assertEqual(onpol["stats"]["prompts_total"], 1)
+            if onpol["pairs"]:
+                pfile = root / "onpol.jsonl"
+                pfile.write_text("\n".join(json.dumps(r) for r in onpol["pairs"]) + "\n", encoding="utf-8")
+                self.assertEqual(len(DPODataset(pfile, self.tok, 128)), len(onpol["pairs"]))
+
 
 if __name__ == "__main__":
     unittest.main()

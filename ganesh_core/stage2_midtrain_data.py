@@ -121,6 +121,7 @@ def source_rows(raw, sft, stats):
 
 
 def textbook_documents(raw, stats):
+    from ganesh_core.base_v3_packer import render_cnxml_block
     for path in sorted((raw / 'openstax').rglob('*')):
         if path.suffix not in ('.xml', '.cnxml'):
             continue
@@ -129,15 +130,14 @@ def textbook_documents(raw, stats):
         except ET.ParseError:
             stats['invalid_xml'] += 1
             continue
-        # Only prose paragraphs. Drop formulas/media/code/solutions rather than
-        # flattening their markup into misleading English or arithmetic.
-        for para in root.iter():
-            if para.tag.rsplit('}', 1)[-1] not in ('para', 'p'):
+        for node in root.iter():
+            tag = node.tag.rsplit('}', 1)[-1]
+            if tag not in ('para', 'p', 'equation', 'code', 'table'):
                 continue
-            if any(n.tag.rsplit('}', 1)[-1] in ('math', 'equation', 'code', 'media', 'image', 'table') for n in para.iter()):
+            if any(n.tag.rsplit('}', 1)[-1] in ('media', 'image') for n in node.iter()):
                 continue
-            text = ' '.join(''.join(para.itertext()).split())
-            if len(text) >= 100:
+            text = render_cnxml_block(node)
+            if len(text) >= 100 or (tag in ('equation', 'code', 'table') and len(text) >= 24):
                 yield text, str(path)
 
 
@@ -429,7 +429,11 @@ def self_test():
                     for i in range(len(dataset)):
                         sample = dataset[i]
                         self.assertEqual(tuple(sample['input_ids'].shape), (4096,))
-                        self.assertTrue((sample['input_ids'][1:] == sample['labels'][:-1]).all())
+                        self.assertIn('doc_ids', sample)
+                        self.assertIn('pos_ids', sample)
+                        valid = sample['labels'][:-1] != -100
+                        self.assertTrue((sample['input_ids'][1:][valid] == sample['labels'][:-1][valid]).all())
+                        self.assertEqual(int((sample['labels'] == tok.bos_id).sum()), 0)
                     documents = set()
                     total = 0
                     for item in outputs[0]['files']:

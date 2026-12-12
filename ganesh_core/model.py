@@ -6,6 +6,7 @@ Architecture:
 - SwiGLU feed-forward network (`ffn_dim=3584`)
 - RoPE (`theta=100,000`) across full `max_seq_len=4096` causal context in every layer
 - Tied token embeddings and LM head (`vocab_size=32,768`) -> 90.7% active compute weights
+- Intra-document causal masking (`doc_ids` + `pos_ids`) with CUDA `flex_attention` block-mask fast-path
 - Native KV-cache incremental decoding and `safetensors` serialization
 """
 from __future__ import annotations
@@ -14,7 +15,8 @@ from dataclasses import asdict, dataclass
 import json
 import math
 from pathlib import Path
-from typing import Sequence
+import sysconfig
+from typing import Any, Sequence
 
 from safetensors.torch import load_file, save_file
 import torch
@@ -73,6 +75,44 @@ def apply_rope(x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.T
 
 
 KVCacheEntry = tuple[torch.Tensor, torch.Tensor]
+_CUDA_FLEX_CACHE: dict[str, Any] = {}
+
+
+def _get_cuda_flex_attention() -> tuple[Any, Any] | None:
+    if "state" in _CUDA_FLEX_CACHE:
+        return _CUDA_FLEX_CACHE["state"]
+    inc_dir = sysconfig.get_paths().get("include", "")
+    if not inc_dir or not (Path(inc_dir) / "Python.h").is_file():
+        # Triton JIT requires Python.h; skip cleanly to Cutlass Memory-Efficient SDPA on minimal images.
+        _CUDA_FLEX_CACHE["state"] = None
+        return None
+    try:
+        from torch.nn.attention.flex_attention import create_block_mask, flex_attention
+
+        compiled_flex = torch.compile(flex_attention)
+        _CUDA_FLEX_CACHE["state"] = (compiled_flex, create_block_mask)
+    except Exception:
+        _CUDA_FLEX_CACHE["state"] = None
+    return _CUDA_FLEX_CACHE["state"]
+
+
+def _extract_doc_segments(doc_ids: torch.Tensor) -> list[list[tuple[int, int, bool]]]:
+    """Extract contiguous `(start, end, is_valid_doc)` spans per batch row so each span dispatches
+    native causal FlashAttention-2 (`attn_mask=None, is_causal=True, enable_gqa=True`) with zero
+    cross-document bleed, zero upper-triangular FLOPs, and zero `T x T` mask allocation.
+    """
+    bsz, seq_len = doc_ids.shape
+    docs_cpu = doc_ids.detach().cpu()
+    segments_by_b: list[list[tuple[int, int, bool]]] = []
+    for b in range(bsz):
+        row = docs_cpu[b]
+        if seq_len == 0:
+            segments_by_b.append([])
+            continue
+        changes = torch.nonzero(row[1:] != row[:-1], as_tuple=False).flatten().tolist()
+        bounds = [0] + [c + 1 for c in changes] + [seq_len]
+        segments_by_b.append([(s0, s1, int(row[s0].item()) >= 0) for s0, s1 in zip(bounds[:-1], bounds[1:])])
+    return segments_by_b
 
 
 class CausalGQA(nn.Module):
@@ -97,6 +137,8 @@ class CausalGQA(nn.Module):
         sin: torch.Tensor,
         kv_cache: KVCacheEntry | None = None,
         attn_mask: torch.Tensor | None = None,
+        flex_block_mask: Any = None,
+        doc_segments: list[list[tuple[int, int, bool]]] | None = None,
     ) -> tuple[torch.Tensor, KVCacheEntry | None]:
         bsz, seq_len, _ = x.shape
         q = self.q_norm(self.wq(x).view(bsz, seq_len, self.n_heads, self.head_dim)).transpose(1, 2)
@@ -122,13 +164,71 @@ class CausalGQA(nn.Module):
             new_cache = None
             is_causal = attn_mask is None
 
+        use_gqa = self.n_heads != self.n_kv_heads
+        if doc_segments is not None and kv_cache is None:
+            rep = self.n_heads // self.n_kv_heads
+            row_outs: list[torch.Tensor] = []
+            for b, segs in enumerate(doc_segments):
+                if len(segs) == 1 and segs[0][2]:
+                    row_outs.append(
+                        F.scaled_dot_product_attention(
+                            q[b : b + 1], k[b : b + 1], v[b : b + 1], attn_mask=None, is_causal=True, enable_gqa=use_gqa
+                        )
+                    )
+                    continue
+                chunks: list[torch.Tensor] = []
+                for s0, s1, is_valid in segs:
+                    if is_valid:
+                        chunks.append(
+                            F.scaled_dot_product_attention(
+                                q[b : b + 1, :, s0:s1, :],
+                                k[b : b + 1, :, s0:s1, :],
+                                v[b : b + 1, :, s0:s1, :],
+                                attn_mask=None,
+                                is_causal=True,
+                                enable_gqa=use_gqa,
+                            )
+                        )
+                    else:
+                        v_pad = v[b : b + 1, :, s0:s1, :]
+                        chunks.append(v_pad.repeat_interleave(rep, dim=1) if use_gqa else v_pad)
+                row_outs.append(torch.cat(chunks, dim=2))
+            y = torch.cat(row_outs, dim=0)
+            y = y.transpose(1, 2).contiguous().view(bsz, seq_len, self.n_heads * self.head_dim)
+            return self.wo(y), new_cache
+        if flex_block_mask is not None and kv_cache is None:
+            flex_pair = _get_cuda_flex_attention()
+            if flex_pair is not None:
+                compiled_flex, _ = flex_pair
+                try:
+                    y = compiled_flex(q, k, v, block_mask=flex_block_mask, enable_gqa=use_gqa)
+                    y = y.transpose(1, 2).contiguous().view(bsz, seq_len, self.n_heads * self.head_dim)
+                    return self.wo(y), new_cache
+                except Exception:
+                    _CUDA_FLEX_CACHE["state"] = None
+                    if attn_mask is None:
+                        is_causal = True
+
+        # CUDA Cutlass Memory-Efficient Attention requires q.heads == k.heads and float bias mask when attn_mask is set;
+        # without this, enable_gqa=True + bool attn_mask falls back to unfused Math SDPA (4 GiB/layer at T=4096).
+        sdpa_mask = attn_mask
+        if sdpa_mask is not None and use_gqa:
+            rep = self.n_heads // self.n_kv_heads
+            k = k.repeat_interleave(rep, dim=1)
+            v = v.repeat_interleave(rep, dim=1)
+            use_gqa = False
+        if sdpa_mask is not None and sdpa_mask.dtype == torch.bool and q.device.type == "cuda":
+            sdpa_mask = torch.zeros(sdpa_mask.shape, dtype=q.dtype, device=q.device).masked_fill(
+                ~sdpa_mask, float("-inf")
+            )
+
         y = F.scaled_dot_product_attention(
             q,
             k,
             v,
-            attn_mask=attn_mask,
-            is_causal=is_causal if attn_mask is None else False,
-            enable_gqa=(self.n_heads != self.n_kv_heads),
+            attn_mask=sdpa_mask,
+            is_causal=is_causal if sdpa_mask is None else False,
+            enable_gqa=use_gqa,
         )
         y = y.transpose(1, 2).contiguous().view(bsz, seq_len, self.n_heads * self.head_dim)
         return self.wo(y), new_cache
@@ -160,8 +260,18 @@ class TransformerBlock(nn.Module):
         sin: torch.Tensor,
         kv_cache: KVCacheEntry | None = None,
         attn_mask: torch.Tensor | None = None,
+        flex_block_mask: Any = None,
+        doc_segments: list[list[tuple[int, int, bool]]] | None = None,
     ) -> tuple[torch.Tensor, KVCacheEntry | None]:
-        attn_out, new_cache = self.attn(self.attn_norm(x), cos, sin, kv_cache=kv_cache, attn_mask=attn_mask)
+        attn_out, new_cache = self.attn(
+            self.attn_norm(x),
+            cos,
+            sin,
+            kv_cache=kv_cache,
+            attn_mask=attn_mask,
+            flex_block_mask=flex_block_mask,
+            doc_segments=doc_segments,
+        )
         x = x + attn_out
         x = x + self.ffn(self.ffn_norm(x))
         return x, new_cache
@@ -247,22 +357,20 @@ class GaneshLM(nn.Module):
             cos = cos_all[:, :, start_pos:end_pos, :]
             sin = sin_all[:, :, start_pos:end_pos, :]
 
-        block_mask: torch.Tensor | None = None
+        doc_segments: list[list[tuple[int, int, bool]]] | None = None
         if doc_ids is not None:
-            idx = torch.arange(seq_len, device=input_ids.device)
-            causal = idx.unsqueeze(0) <= idx.unsqueeze(1)
-            same_doc = (doc_ids.unsqueeze(2) == doc_ids.unsqueeze(1)) & (doc_ids.unsqueeze(2) >= 0)
-            valid_q = doc_ids < 0
-            # Ensure padded query rows have at least self-attention diagonal True so softmax never sees all-False
-            diag = torch.eye(seq_len, dtype=torch.bool, device=input_ids.device).unsqueeze(0)
-            block_mask = ((causal.unsqueeze(0) & same_doc) | (valid_q.unsqueeze(2) & diag)).unsqueeze(1)
+            doc_segments = _extract_doc_segments(doc_ids)
 
         x = self.tok_embeddings(input_ids)
         next_cache: list[KVCacheEntry] = []
         use_ckpt = self.gradient_checkpointing and self.training and not use_cache and kv_cache is None
         for idx, layer in enumerate(self.layers):
             if use_ckpt:
-                x = grad_ckpt(lambda h, lyr=layer: lyr(h, cos, sin, attn_mask=block_mask)[0], x, use_reentrant=False)
+                x = grad_ckpt(
+                    lambda h, lyr=layer: lyr(h, cos, sin, doc_segments=doc_segments)[0],
+                    x,
+                    use_reentrant=False,
+                )
                 continue
             layer_cache = (
                 kv_cache[idx]
@@ -290,7 +398,7 @@ class GaneshLM(nn.Module):
                     else None
                 )
             )
-            x, updated = layer(x, cos, sin, kv_cache=layer_cache, attn_mask=block_mask)
+            x, updated = layer(x, cos, sin, kv_cache=layer_cache, doc_segments=doc_segments)
             if use_cache and updated is not None:
                 next_cache.append(updated)
         return self.norm(x), next_cache

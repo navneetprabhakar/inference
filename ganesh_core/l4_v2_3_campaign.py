@@ -69,7 +69,7 @@ def runtime():
                 min_lr_ratio=0.1,
                 warmup_steps=60,
                 eval_every=200,
-                save_every=160,
+                save_every=60,
                 rolling_keep=2,
             ),
             dict(
