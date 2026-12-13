@@ -612,3 +612,38 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+def linear_solution(equation: str):
+    """Exact solution set for integer affine equations. Reject unsupported notation."""
+    from fractions import Fraction
+
+    def coefficients(side):
+        side = re.sub(r"\s+", "", side.replace("−", "-"))
+        if not re.fullmatch(r"[+-]?(?:\d+x?|x)(?:[+-](?:\d+x?|x))*", side):
+            raise ValueError(f"Unsupported affine expression {side!r}")
+        slope = intercept = 0
+        for term in re.findall(r"[+-]?(?:\d+x?|x)", side):
+            if term.endswith("x"):
+                slope += int(term[:-1] if term[:-1] not in ("", "+", "-") else term[:-1] + "1")
+            else:
+                intercept += int(term)
+        return slope, intercept
+
+    left, right = equation.split("=")
+    a, b = coefficients(left)
+    c, d = coefficients(right)
+    if a == c:
+        return "all" if b == d else "none"
+    return Fraction(d - b, a - c)
+
+
+def verify_linear_steps(equation: str, steps: list[str]) -> bool:
+    """Fail closed on unsupported steps and require the isolated final solution."""
+    try:
+        target = linear_solution(equation)
+        if not steps or any(linear_solution(s) != target for s in steps):
+            return False
+        return re.sub(r"\s+", "", steps[-1]) == f"x={target}"
+    except (TypeError, ValueError, ZeroDivisionError):
+        return False

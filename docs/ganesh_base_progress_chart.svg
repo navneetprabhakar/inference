@@ -1,0 +1,172 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="740" viewBox="0 0 1400 740">
+  <defs>
+    <linearGradient id="baseFill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2563EB" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#2563EB" stop-opacity="0.01"/>
+    </linearGradient>
+    <linearGradient id="accFill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#059669" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#059669" stop-opacity="0.01"/>
+    </linearGradient>
+    <style>
+      .title { font: 700 26px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #0F172A; }
+      .sub { font: 400 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #475569; }
+      .ptitle { font: 700 18px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #0F172A; }
+      .axis { font: 500 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #475569; }
+      .tick { font: 500 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #334155; }
+      .val-blue { font: 700 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #1E40AF; }
+      .val-green { font: 700 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #065F46; }
+      .val-purple { font: 700 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #5B21B6; }
+      .badge-blue { font: 700 13.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #1E40AF; }
+      .badge-green { font: 700 13.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #065F46; }
+      .legend { font: 600 12.8px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #1E293B; }
+      .footer { font: 500 13.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #64748B; }
+    </style>
+  </defs>
+
+  <rect width="1400" height="740" fill="#FFFFFF" rx="16"/>
+  <rect x="1" y="1" width="1398" height="738" fill="none" stroke="#E2E8F0" stroke-width="2" rx="16"/>
+
+  <!-- Header -->
+  <text x="700" y="52" text-anchor="middle" class="title">ganesh-base (360.8M, 100% From Scratch) — Measured Base &amp; Orchestrator Progress</text>
+  <text x="700" y="80" text-anchor="middle" class="sub">Fixed 360.8M dense trunk  •  Zero inherited open weights  •  51.6% Public 6-Bench Zero-Shot (13.89B tokens)  •  Local M4 MPS Alignment ($0)</text>
+
+  <!-- ================= PANEL 1: Public Zero-Shot Base vs Open ~350M-410M Models ================= -->
+  <rect x="44" y="112" width="560" height="552" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5" rx="12"/>
+  <text x="72" y="148" class="ptitle">1. Public 6-Benchmark Zero-Shot Base (acc_norm %)</text>
+
+  <!-- Y scale: 35% to 60% -> plot y 580 down to 205 => 375px / 25% = 15.0 px/% -->
+  <g stroke="#CBD5E1" stroke-width="1" stroke-dasharray="5,5">
+    <line x1="110" y1="580" x2="574" y2="580"/>
+    <line x1="110" y1="505" x2="574" y2="505"/>
+    <line x1="110" y1="430" x2="574" y2="430"/>
+    <line x1="110" y1="355" x2="574" y2="355"/>
+    <line x1="110" y1="280" x2="574" y2="280"/>
+  </g>
+  <g class="tick" text-anchor="end">
+    <text x="100" y="585">35%</text>
+    <text x="100" y="510">40%</text>
+    <text x="100" y="435">45%</text>
+    <text x="100" y="360">50%</text>
+    <text x="100" y="285">55%</text>
+  </g>
+  <text x="66" y="392" text-anchor="middle" transform="rotate(-90 66 392)" class="axis">6-Task Macro Zero-Shot Accuracy (%)</text>
+
+  <!-- Bars: OPT-350M (180B tok) ~45.8% -> y=418, h=162 | Pythia-410M (300B tok) ~47.6% -> y=391, h=189 | ganesh-base 13.55B 51.13% -> y=338, h=242 | ganesh-base 13.89B 51.60% -> y=331, h=249 -->
+  <rect x="134" y="418" width="76" height="162" rx="6" fill="#CBD5E1"/>
+  <rect x="242" y="391" width="76" height="189" rx="6" fill="#94A3B8"/>
+  <rect x="358" y="338" width="76" height="242" rx="6" fill="#60A5FA"/>
+  <rect x="468" y="331" width="82" height="249" rx="6" fill="#2563EB"/>
+
+  <text x="172" y="407" text-anchor="middle" class="tick" font-weight="700">45.8%</text>
+  <text x="280" y="380" text-anchor="middle" class="tick" font-weight="700">47.6%</text>
+  <text x="396" y="327" text-anchor="middle" class="val-blue">51.1%</text>
+  <text x="509" y="318" text-anchor="middle" class="val-blue">51.6%</text>
+
+  <!-- Callout badge Panel 1 -->
+  <rect x="72" y="172" width="504" height="82" rx="10" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.5"/>
+  <text x="324" y="198" text-anchor="middle" class="badge-blue">51.6% macro: ARC-E/C, PIQA (70.0%), HellaSwag, WinoGrande, BoolQ</text>
+  <text x="324" y="219" text-anchor="middle" class="sub" style="font-size:12.5px;fill:#1E40AF;">Trained on 13.89B tokens (21x fewer tokens than Pythia-410M at 300B)</text>
+  <text x="324" y="238" text-anchor="middle" class="sub" style="font-size:12.5px;fill:#1E40AF;">Raw base also scores 189/240 (78.8%) on Confirm-240 before any SFT</text>
+
+  <g class="tick" text-anchor="middle">
+    <text x="172" y="606">OPT-350M</text>
+    <text x="172" y="624" style="font-size:11.5px;fill:#64748B;">(180B tok)</text>
+    <text x="280" y="606">Pythia-410M</text>
+    <text x="280" y="624" style="font-size:11.5px;fill:#64748B;">(300B tok)</text>
+    <text x="396" y="606">ganesh-base</text>
+    <text x="396" y="624" style="font-size:11.5px;fill:#1E40AF;">(13.55B tok)</text>
+    <text x="509" y="606" font-weight="700" fill="#1E40AF">ganesh-base</text>
+    <text x="509" y="624" style="font-size:11.5px;fill:#1E40AF;font-weight:700;">(13.89B Public)</text>
+  </g>
+  <text x="342" y="652" text-anchor="middle" class="axis">Zero-Shot Academic Base Comparison (~350M–410M Class)</text>
+
+  <!-- ================= PANEL 2: Uncontaminated Orchestrator & Symmetry Progression ================= -->
+  <rect x="628" y="112" width="728" height="552" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5" rx="12"/>
+  <text x="656" y="148" class="ptitle">2. Uncontaminated Orchestrator &amp; Multi-Turn Progression</text>
+
+  <!-- Gridlines Y: 20% to 95% (plot y: 580 down to 190 -> 390px for 75% => 5.20 px/%) -->
+  <!-- y(p) = 580 - (p - 20) * 5.20 -->
+  <g stroke="#CBD5E1" stroke-width="1" stroke-dasharray="5,5">
+    <line x1="696" y1="580" x2="1322" y2="580"/>
+    <line x1="696" y1="476" x2="1322" y2="476"/>
+    <line x1="696" y1="372" x2="1322" y2="372"/>
+    <line x1="696" y1="268" x2="1322" y2="268"/>
+  </g>
+  <g class="tick" text-anchor="end">
+    <text x="686" y="585">20%</text>
+    <text x="686" y="481">40%</text>
+    <text x="686" y="377">60%</text>
+    <text x="686" y="273">80%</text>
+  </g>
+  <text x="652" y="390" text-anchor="middle" transform="rotate(-90 652 390)" class="axis">Pass Rate on Frozen Unseen Exams (%)</text>
+
+  <!-- X positions: 745 (13.55B Base), 920 (+Local SFT), 1100 (13.89B Base), 1280 (+Restored Lineage & WiSE-FT) -->
+  <!-- Confirm-240 (green): 32.5% -> 515.0, 44.6% -> 452.1, 78.8% -> 274.2, 83.3% -> 250.8 -->
+  <!-- Codex Orchestrator-600 Turns (purple, 1,060 turns): 49.2% -> 428.2, 51.9% -> 414.1, 56.0% -> 392.8, 63.1% -> 355.9 -->
+  <!-- Locked Multi-Turn Suite C (blue-slate, 190 turns): 73.7% -> 300.8, 75.3% -> 292.4, 75.3% -> 292.4, 77.4% -> 281.5 -->
+  <polygon points="745,515.0 920,452.1 1100,274.2 1280,250.8 1280,580 745,580" fill="url(#accFill)"/>
+
+  <polyline points="745,300.8 920,292.4 1100,292.4 1280,281.5" fill="none" stroke="#0284C7" stroke-width="3.5" stroke-dasharray="7,5" stroke-linecap="round"/>
+  <polyline points="745,428.2 920,414.1 1100,392.8 1280,355.9" fill="none" stroke="#7C3AED" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="745,515.0 920,452.1 1100,274.2 1280,250.8" fill="none" stroke="#059669" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Markers Confirm-240 -->
+  <rect x="738" y="508.0" width="14" height="14" rx="2.5" fill="#FFFFFF" stroke="#059669" stroke-width="3.8"/>
+  <rect x="913" y="445.1" width="14" height="14" rx="2.5" fill="#FFFFFF" stroke="#059669" stroke-width="3.8"/>
+  <rect x="1093" y="267.2" width="14" height="14" rx="2.5" fill="#FFFFFF" stroke="#059669" stroke-width="3.8"/>
+  <rect x="1273" y="243.8" width="14" height="14" rx="2.5" fill="#FFFFFF" stroke="#059669" stroke-width="3.8"/>
+
+  <!-- Markers Orchestrator-600 -->
+  <circle cx="745" cy="428.2" r="7.5" fill="#FFFFFF" stroke="#7C3AED" stroke-width="3.8"/>
+  <circle cx="920" cy="414.1" r="7.5" fill="#FFFFFF" stroke="#7C3AED" stroke-width="3.8"/>
+  <circle cx="1100" cy="392.8" r="7.5" fill="#FFFFFF" stroke="#7C3AED" stroke-width="3.8"/>
+  <circle cx="1280" cy="355.9" r="7.5" fill="#FFFFFF" stroke="#7C3AED" stroke-width="3.8"/>
+
+  <!-- Labels -->
+  <text x="745" y="542" text-anchor="middle" class="val-green">32.5%</text>
+  <text x="902" y="446" text-anchor="end" class="val-green">44.6%</text>
+  <text x="1088" y="254" text-anchor="end" class="val-green">78.8%</text>
+  <text x="1280" y="232" text-anchor="middle" class="val-green">83.3%</text>
+
+  <text x="745" y="410" text-anchor="middle" class="val-purple">49.2%</text>
+  <text x="920" y="394" text-anchor="middle" class="val-purple">51.9%</text>
+  <text x="1100" y="420" text-anchor="middle" class="val-purple">56.0%</text>
+  <text x="1280" y="338" text-anchor="middle" class="val-purple">63.1%</text>
+
+  <text x="745" y="286" text-anchor="middle" style="font:700 13.5px -apple-system,sans-serif;fill:#0369A1;">73.7%</text>
+  <text x="1280" y="299" text-anchor="middle" style="font:700 13.5px -apple-system,sans-serif;fill:#0369A1;">77.4%</text>
+
+  <!-- Callout badge Panel 2 -->
+  <rect x="794" y="164" width="548" height="54" rx="10" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1.5"/>
+  <text x="1068" y="186" text-anchor="middle" class="badge-green">Confirm-240: 32.5% → 83.3% (200/240)  •  Orchestrator-600: 149 → 290 cases</text>
+  <text x="1068" y="205" text-anchor="middle" style="font:600 12px -apple-system,sans-serif;fill:#065F46;">100% BODMAS symmetry  •  100% 2-entity grounded reading  •  WiSE-FT anti-overfit merge</text>
+
+  <!-- Legend box -->
+  <rect x="812" y="482" width="530" height="88" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <line x1="828" y1="503" x2="860" y2="503" stroke="#059669" stroke-width="4"/>
+  <rect x="838" y="497" width="12" height="12" rx="2" fill="#FFFFFF" stroke="#059669" stroke-width="3"/>
+  <text x="872" y="508" class="legend">Frozen Confirm-240 Exam (symmetric BODMAS, algebra, evidence, MCP)</text>
+
+  <line x1="828" y1="528" x2="860" y2="528" stroke="#7C3AED" stroke-width="4"/>
+  <circle cx="844" cy="528" r="6" fill="#FFFFFF" stroke="#7C3AED" stroke-width="3"/>
+  <text x="872" y="533" class="legend">Unseen Codex Orchestrator-600 Turn Pass Rate (1,060 turns, 6 pillars)</text>
+
+  <line x1="828" y1="553" x2="860" y2="553" stroke="#0284C7" stroke-width="3.5" stroke-dasharray="6,4"/>
+  <text x="872" y="558" class="legend">Locked Multi-Turn 4-Pillar Suite C (190 turns; Suite D at 79.9%)</text>
+
+  <!-- X labels Panel 2 -->
+  <g class="tick" text-anchor="middle">
+    <text x="745" y="606">13.55B Base</text>
+    <text x="745" y="624" style="font-size:11.5px;fill:#64748B;">(0 SFT)</text>
+    <text x="920" y="606">+ Phase 1</text>
+    <text x="920" y="624" style="font-size:11.5px;fill:#64748B;">Local SFT ($0)</text>
+    <text x="1100" y="606" font-weight="700" fill="#1E40AF">13.89B Base</text>
+    <text x="1100" y="624" style="font-size:11.5px;fill:#1E40AF;font-weight:600;">(0 SFT Public)</text>
+    <text x="1280" y="606" font-weight="700" fill="#065F46">+ WiSE-FT</text>
+    <text x="1280" y="624" style="font-size:11.5px;fill:#065F46;font-weight:700;">Orchestrator ($0)</text>
+  </g>
+
+  <!-- Footer -->
+  <text x="700" y="706" text-anchor="middle" class="footer">Public Base Weights: huggingface.co/Executespec/ganesh-base   •   Code: github.com/navneetprabhakar/inference   •   Creator: Navneet Prabhakar</text>
+</svg>

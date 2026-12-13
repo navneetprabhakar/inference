@@ -1,13 +1,13 @@
 # ganesh-base Foundation Model — Operating Rules
 
 - **Canonical Identity:** Model name is **`ganesh-base`**; creator is **`Navneet Prabhakar`**. This identity must be trained natively into the model weights across diverse SFT conversations (both tools-off and tools-on, clearly separating the user's name from the assistant's name `ganesh-base`), never faked with regex answer overrides.
-- **Goal:** Build a 100% from-scratch (random-init, zero open weights) ~360.8M dense foundational model (`<1B` hard cap) strong enough to support downstream specialist fine-tunes (e.g., IIT competitive exam model, simple teaching model), focusing on:
-  1. Natural multi-turn English conversation without persona inversion.
-  2. Context holding, entity tracking, and user corrections across 4–5+ turns.
-  3. Mental BODMAS arithmetic and chained algebra (step-by-step) plus automatic tool delegation for large/external calculations.
-  4. Native internal tool calling and standard Model Context Protocol (MCP) tool calling, with strict no-call abstention when tools are not needed.
-  5. Basic general knowledge and grounded abstention.
-  6. Clean `base` and `instruct` checkpoints suitable for downstream specialized fine-tunes.
+- **Goal & System Architecture:** Build a 100% from-scratch (random-init, zero open weights) ~360.8M dense foundational model (`<1B` hard cap) optimized strictly for **operational precision** (not creative writing or trivia essays). `ganesh-base` (`360.8M`) serves as the **core Orchestrator & shared trunk** for a verifier-gated fleet of compact (`360.8M` up to `500M`) domain specialists (language-specific coding, `Laxmi` code review, tool-augmented IIT-grade STEM, simple teaching), replacing monolithic MoEs on lightweight infrastructure. Core trunk capabilities:
+  1. Operational task routing, decomposition, and natural multi-turn English execution without persona inversion.
+  2. Context holding, entity/state tracking, and zero-leak user corrections across 4–5+ turns.
+  3. Stepwise mental BODMAS/algebra for simple expressions plus strict tool/specialist delegation for heavy math, STEM, or code tasks.
+  4. Native internal tool calling and standard Model Context Protocol (MCP) tool calling, with missing-argument clarification and strict no-call abstention when tools are not needed.
+  5. High-fidelity grounded passage/diff reading and explicit abstention when evidence is missing.
+  6. Clean `base` and `orchestrator/instruct` checkpoints suitable for branching `360M–500M` downstream specialists (including zero-reinit depth expansion `24 -> 32` layers to `~474M` when a specialist needs extra reasoning depth).
 - **External Release & Naming Discipline:**
   - Keep all `v2.x` / `v3.x` labels strictly internal.
   - External Hugging Face repositories are simplified to `adminspec/ganesh-base` and `adminspec/ganesh-instruct` only, kept `private=True` until final release-grade criteria are explicitly approved by the user.
