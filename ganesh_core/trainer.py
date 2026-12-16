@@ -209,6 +209,53 @@ class PackedSFTDataset(Dataset):
                 'pos_ids': pos[:self.seq_len], 'doc_ids': docs[:self.seq_len]}
 
 
+class BinaryPackedSFTDataset(Dataset):
+    """Zero-copy mmap loader for shared GPU/TPU `*.sft.u16` packed SFT shards `(N, 2, seq_len)`."""
+    def __init__(self, directory: str | Path, seq_len: int):
+        if seq_len < 1:
+            raise ValueError('seq_len must be positive')
+        self.seq_len = seq_len
+        self.paths = sorted(Path(directory).rglob('*.sft.u16'))
+        self.ends: list[int] = []
+        self.maps: dict[int, np.memmap] = {}
+        row_bytes = 2 * seq_len * 2
+        total = 0
+        for path in self.paths:
+            size = path.stat().st_size
+            if size == 0 or size % row_bytes:
+                raise ValueError(f'Invalid packed SFT shard byte size in {path}')
+            total += size // row_bytes
+            self.ends.append(total)
+        if not total:
+            raise ValueError(f'No packed SFT windows in {directory}')
+
+    def __len__(self):
+        return self.ends[-1]
+
+    def __getitem__(self, index):
+        if not 0 <= index < len(self):
+            raise IndexError(index)
+        shard = bisect_right(self.ends, index)
+        if shard not in self.maps:
+            self.maps[shard] = np.memmap(self.paths[shard], dtype='<u2', mode='r').reshape(-1, 2, self.seq_len)
+        local = index - (self.ends[shard - 1] if shard else 0)
+        pair = np.array(self.maps[shard][local], dtype=np.int64)
+        x = torch.from_numpy(pair[0])
+        raw_y = torch.from_numpy(pair[1])
+        if int(x.max()) >= 32768:
+            raise ValueError(f'Out-of-vocabulary input token in {self.paths[shard]}')
+        if bool(((raw_y >= 32768) & (raw_y != 65535)).any()):
+            raise ValueError(f'Invalid SFT label encoding in {self.paths[shard]}')
+        bos = x == 32759
+        pad = x == 32767
+        labels = torch.where(pad | (raw_y == 65535), torch.full_like(raw_y, IGNORE_INDEX), raw_y)
+        idx = torch.arange(self.seq_len, dtype=torch.long)
+        starts = torch.cummax(torch.where(bos, idx, torch.zeros_like(idx)), dim=0).values
+        pos_ids = torch.where(pad, torch.zeros_like(idx), idx - starts)
+        doc_ids = torch.where(pad, torch.full_like(idx, -1), torch.cumsum(bos.to(torch.long), dim=0) - 1)
+        return {'input_ids': x, 'labels': labels, 'pos_ids': pos_ids, 'doc_ids': doc_ids}
+
+
 def collate_batch(rows, pad_id=32767):
     raw_len = max(len(row['input_ids']) for row in rows)
     length = ((raw_len + 63) // 64) * 64 if raw_len > 64 else raw_len
@@ -243,6 +290,7 @@ class TrainConfig:
     grad_accum_steps: int = 8
     max_steps: int = 1000
     learning_rate: float = 3e-4
+    weight_decay: float = 0.1
     min_lr_ratio: float = 0.1
     warmup_steps: int = 100
     schedule: str = 'wsd'
@@ -352,8 +400,8 @@ def _run_training(cfg, device, world_size, rank, local_rank) -> dict:
             raise ValueError(f'{name} must be positive')
     if cfg.warmup_steps < 0 or cfg.decay_steps < 0 or cfg.min_free_gb < 20:
         raise ValueError('Warmup/decay must be nonnegative; disk floor must be >=20 GiB')
-    if not 0 <= cfg.min_lr_ratio <= 1 or cfg.learning_rate <= 0:
-        raise ValueError('Invalid learning rate')
+    if not 0 <= cfg.min_lr_ratio <= 1 or cfg.learning_rate <= 0 or not 0 <= cfg.weight_decay <= 1:
+        raise ValueError('Invalid learning rate or weight decay')
     if cfg.max_wall_minutes is not None and cfg.max_wall_minutes <= 0:
         raise ValueError('max_wall_minutes must be positive')
     if cfg.resume_from and cfg.init_from:
@@ -386,19 +434,26 @@ def _run_training(cfg, device, world_size, rank, local_rank) -> dict:
     random.seed(cfg.seed)
     np.random.seed(cfg.seed)
     torch.manual_seed(cfg.seed)
-    tokenizer = GaneshTokenizer() if cfg.mode == 'sft' else None
     root = Path(cfg.data_dir)
+    has_binary_sft = cfg.mode == 'sft' and (root / 'train').is_dir() and any((root / 'train').rglob('*.sft.u16'))
+    tokenizer = GaneshTokenizer() if (cfg.mode == 'sft' and not has_binary_sft) else None
     if cfg.mode == 'pretrain':
         train = PretrainShardDataset(root / 'train', cfg.seq_len, isolate_docs=cfg.isolate_pretrain_docs)
         val_dir = root / 'val' if (root / 'val').is_dir() else root / 'validation'
         val = PretrainShardDataset(val_dir, cfg.seq_len, isolate_docs=cfg.isolate_pretrain_docs)
+        paths = sorted(root.rglob('*.u16'))
+    elif has_binary_sft:
+        train = BinaryPackedSFTDataset(root / 'train', cfg.seq_len)
+        val_dir = root / 'val' if (root / 'val').is_dir() else root / 'validation'
+        val = BinaryPackedSFTDataset(val_dir, cfg.seq_len)
+        paths = sorted(root.rglob('*.sft.u16'))
     else:
         raw_train = SFTConversationDataset(root / 'train.jsonl', tokenizer, cfg.seq_len)
         raw_val = SFTConversationDataset(root / 'val.jsonl', tokenizer, cfg.seq_len)
         train = PackedSFTDataset(raw_train, cfg.seq_len, seed=cfg.seed) if cfg.pack_sft else raw_train
         val = PackedSFTDataset(raw_val, cfg.seq_len, seed=cfg.seed) if cfg.pack_sft else raw_val
+        paths = [root / 'train.jsonl', root / 'val.jsonl']
     # Cross-VM invariant manifest (relative path + byte size; excludes mtime_ns so Spot preemption resume works on a fresh VM).
-    paths = sorted(root.rglob('*.u16')) if cfg.mode == 'pretrain' else [root / 'train.jsonl', root / 'val.jsonl']
     manifest = [(str(p.relative_to(root)), p.stat().st_size) for p in paths]
     ctx_cap = max(4096, cfg.seq_len)
     model_cfg = GaneshConfig(max_seq_len=ctx_cap)
@@ -412,7 +467,7 @@ def _run_training(cfg, device, world_size, rank, local_rank) -> dict:
         raw_model.config.max_seq_len = cfg.seq_len
     if cfg.seq_len > raw_model.config.max_seq_len:
         raise ValueError('seq_len exceeds checkpoint context length')
-    groups = [{'params': [p for p in raw_model.parameters() if p.ndim >= 2], 'weight_decay': 0.1},
+    groups = [{'params': [p for p in raw_model.parameters() if p.ndim >= 2], 'weight_decay': cfg.weight_decay},
               {'params': [p for p in raw_model.parameters() if p.ndim < 2], 'weight_decay': 0.0}]
     use_fused = (device.type == 'cuda')
     optimizer = torch.optim.AdamW(groups, lr=cfg.learning_rate, betas=(0.9, 0.95), eps=1e-8, fused=use_fused)

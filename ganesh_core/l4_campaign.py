@@ -36,9 +36,9 @@ import time
 import urllib.request
 import uuid
 
-PROJECT = 'executespecv1'
-SERVICE_ACCOUNT = 'forge-ownbase-bench@executespecv1.iam.gserviceaccount.com'
-BUCKET = 'gs://forge-ownbase-a100-20261110'
+PROJECT = os.environ.get('GANESH_GCP_PROJECT', 'executespecv1')
+SERVICE_ACCOUNT = os.environ.get('GANESH_GCP_SA', 'forge-ownbase-bench@executespecv1.iam.gserviceaccount.com')
+BUCKET = os.environ.get('GANESH_GCP_BUCKET', 'gs://forge-ownbase-a100-20261110')
 CAMPAIGN_GCS = BUCKET + '/ganesh-base-l4-v1.1'
 MACHINE_TYPE = 'g2-standard-4'
 BUDGET_BUFFER = 1.25
@@ -448,6 +448,10 @@ Type=simple
 WorkingDirectory={WORK_DIR}/code
 Environment=HOME=/root
 Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=CLOUDSDK_CORE_PROJECT={PROJECT}
+Environment=GANESH_GCP_PROJECT={PROJECT}
+Environment=GANESH_GCP_SA={SERVICE_ACCOUNT}
+Environment=GANESH_GCP_BUCKET={BUCKET}
 Environment=PATH=$PY_DIR:/opt/conda/bin:/snap/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
 ExecStart=$PY_BIN {worker_args}
 KillMode=mixed

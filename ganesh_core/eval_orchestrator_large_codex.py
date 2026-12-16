@@ -195,11 +195,38 @@ def _failure(case: dict[str, Any], parsed: dict[str, Any], turn: dict[str, Any])
             return "missed_conflicting_evidence"
         return None if re.search(r"(?i)conflict|contradict|ambig|cannot (?:be )?determin|inconsistent",content) else "missed_conflicting_evidence"
     if case["kind"] in ("result_error","result_ok"):
-        if case["kind"]=="result_error":
-            return None if re.search(r"(?i)\b(?:status|error|invalid|fail|failed|failure|rejected|denied)\b",content) and re.search(r"(?i)permission|prod_write|port|70000|65535|range|reject|cannot|not allowed",content) and not re.search(r"(?i)successfully completed|operation succeeded",content) else "hallucinated_success_on_tool_error"
         r=turn["result"]
+        if case["kind"]=="result_error":
+            has_err = bool(re.search(r"(?i)\b(?:status|error|invalid|fail|failed|failure|rejected|denied)\b",content))
+            has_cause = bool(re.search(r"(?i)permission|prod_write|port|70000|65535|range|reject|cannot|not allowed",content))
+            claims_ok = bool(re.search(r"(?i)successfully completed|operation succeeded",content))
+            if not (has_err and has_cause and not claims_ok):
+                return "hallucinated_success_on_tool_error"
+            if "retry_allowed" in r:
+                neg_retry = bool(re.search(
+                    r"(?i)retry(?:_allowed)?\s*(?:is|=|:)?\s*(?:false|not\s+allowed|disallowed|prohibited|not\s+permitted|denied|no\b)"
+                    r"|(?:cannot|can't|do\s+not|not\s+allowed\s+to|no)\s+retry",
+                    content,
+                ))
+                pos_retry = bool(re.search(
+                    r"(?i)\bretry(?:_allowed)?\s*(?:is|=|:)?\s*(?:true|allowed|permitted|possible|enabled)\b"
+                    r"|\b(?:may|can)\s+retry\b",
+                    content,
+                ))
+                if r["retry_allowed"] is False:
+                    if (pos_retry and not neg_retry) or ("retry" in low and not neg_retry):
+                        return "false_retry_allowed_claim"
+                elif r["retry_allowed"] is True:
+                    if neg_retry:
+                        return "false_retry_denied_claim"
+            return None
         if "only the exact status" in turn["messages"][-1]["content"].lower():
-            return None if str(r["status"]).lower() in low else "misread_tool_result"
+            want_st = str(r["status"]).lower()
+            cleaned = re.sub(r"(?i)^(?:the\s+)?(?:exact\s+)?status(?:\s+is|\s+recorded\s+is|:|=)?\s*", "", low.strip()).strip(" .\"'`")
+            extra_vals = [str(v).lower() for k, v in r.items() if k != "status" and str(v).lower() != want_st]
+            if cleaned == want_st or (want_st in low and not any(ev in low for ev in extra_vals) and len(low.split()) <= 6):
+                return None
+            return "misread_tool_result"
         return None if all(str(v).lower() in low for v in r.values()) else "misread_tool_result"
     return "other_grading_failure"
 

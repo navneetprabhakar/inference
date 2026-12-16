@@ -11,6 +11,8 @@ import time
 from typing import Any, Callable, TYPE_CHECKING
 from urllib.request import Request, urlopen
 
+from ganesh_core.verifiers import validate_json_schema
+
 if TYPE_CHECKING:
     from ganesh_core.model import GaneshLM
     from ganesh_core.tokenizer import GaneshTokenizer
@@ -236,7 +238,16 @@ class ToolHub:
         try:
             if not isinstance(name, str) or not isinstance(arguments, dict):
                 raise TypeError("Tool name must be a string and arguments an object")
-            result = self._catalog()[1][name](name, arguments)
+            schemas, routes = self._catalog()
+            if name not in routes:
+                raise KeyError(f"Unknown tool: {name}")
+            schema_entry = next((s for s in schemas if s.get("name") == name), None)
+            in_schema = (schema_entry or {}).get("inputSchema") or (schema_entry or {}).get("parameters")
+            if isinstance(in_schema, dict):
+                ok_s, err_s = validate_json_schema(arguments, in_schema)
+                if not ok_s:
+                    return {"ok": False, "name": name, "result": None, "error": f"schema_validation_failed: {err_s}"}
+            result = routes[name](name, arguments)
             return {"ok": True, "name": name, "result": result, "error": None}
         except Exception as exc:
             return {"ok": False, "name": name, "result": None, "error": str(exc)}
