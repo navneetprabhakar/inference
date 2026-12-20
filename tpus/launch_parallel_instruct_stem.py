@@ -271,7 +271,7 @@ def stem_497m_v3_v6e_phases() -> list[dict]:
     """`497.1M` (`34L`) Stage-1C `2.00B` Zero-FineWeb Pure-Domain Cooldown (`6e-5 -> 6e-6`) + `1.5`-Epoch Bug-C1-Fixed SFT."""
     pt_m = json.loads((ROOT / "datasets/shared_v3_360m_497m/stage1c_pure_cooldown/manifest.json").read_text(encoding="utf-8"))
     sft_m = json.loads((ROOT / "datasets/shared_v3_360m_497m/stem_sft_v3/manifest.json").read_text(encoding="utf-8"))
-    pt_steps = int(pt_m["train_windows"]) // GLOBAL_WINDOWS
+    pt_steps = min(7630, int(pt_m["train_windows"]) // GLOBAL_WINDOWS)
     decay_steps = int(round(pt_steps * 0.70))
     sft_1ep = max(64, int(sft_m["splits"]["train"]["windows"]) // GLOBAL_WINDOWS)
     sft_steps = int(round(sft_1ep * 1.5))
@@ -296,7 +296,7 @@ def fleet_360m_v4_v6e_phases() -> list[dict]:
     pt_m = json.loads((ROOT / "datasets/shared_v3_360m_497m/stage1c_pure_cooldown/manifest.json").read_text(encoding="utf-8"))
     stem_m = json.loads((ROOT / "datasets/shared_v3_360m_497m/stem_sft_v3/manifest.json").read_text(encoding="utf-8"))
     inst_m = json.loads((ROOT / "datasets/shared_v3_360m_497m/instruct_sft_v4/manifest.json").read_text(encoding="utf-8"))
-    pt_steps = int(pt_m["train_windows"]) // GLOBAL_WINDOWS
+    pt_steps = min(7630, int(pt_m["train_windows"]) // GLOBAL_WINDOWS)
     decay_steps = int(round(pt_steps * 0.70))
     stem_1ep = max(64, int(stem_m["splits"]["train"]["windows"]) // GLOBAL_WINDOWS)
     stem_steps = int(round(stem_1ep * 1.5))
