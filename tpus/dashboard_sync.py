@@ -142,6 +142,37 @@ def _collect_pod_telemetry(
     cur_tps = None
 
     run_id = ledger.get("run_id")
+    # 1. Always read exact latest committed snapshot metadata from GCS so step & val_loss stay accurate across log rotation / Spot restarts.
+    snap_phase = None
+    snap_step = 0
+    if run_id:
+        for ph_info in reversed(phases):
+            pname = ph_info["name"]
+            lat_raw = _gcs_get_text(bucket, f"{campaign_name}/runs/{run_id}/snapshots/{pname}/latest.json", tok)
+            if not lat_raw:
+                continue
+            try:
+                lat_obj = json.loads(lat_raw)
+                pref = str(lat_obj.get("prefix", "")).replace(f"gs://{bucket}/", "").strip("/")
+                if not pref:
+                    continue
+                meta_raw = _gcs_get_text(bucket, f"{pref}/metadata.json", tok)
+                if meta_raw:
+                    meta = json.loads(meta_raw)
+                    snap_phase = pname
+                    snap_step = int(meta.get("step", lat_obj.get("step", 0)))
+                    if meta.get("loss") is not None:
+                        cur_loss = float(meta["loss"])
+                    if meta.get("val_loss") is not None:
+                        cur_val = float(meta["val_loss"])
+                    if meta.get("grad_norm") is not None:
+                        cur_gnorm = float(meta["grad_norm"])
+                    if meta.get("step_seconds", 0) > 0:
+                        cur_tps = 262144.0 / float(meta["step_seconds"])
+                    break
+            except Exception:
+                continue
+
     if run_id and vm_name:
         st_raw = _gcs_get_text(bucket, f"{campaign_name}/runs/{run_id}/attempts/{vm_name}/status.json", tok)
         if st_raw:
@@ -190,13 +221,22 @@ def _collect_pod_telemetry(
                         "msg": f"phase={phase_name} step={ev['step']} loss={ev['loss']:.4f} grad={ev.get('grad_norm',0):.3f} dt={ev.get('step_seconds',0):.2f}s ({zone})",
                     })
 
-    # Add completed prior-phase offsets into overall campaign step bar
+    # Fall back to verified GCS snapshot phase/step during Spot restart or before first live log line
+    eff_phase = phase_name if phase_name in phase_steps else (snap_phase or phase_steps and phases[0]["name"] or "pretrain")
+    if cur_step == 0 and snap_step > 0:
+        cur_step = snap_step
+        if eff_phase == snap_phase:
+            logs.append({"ts": now_ts, "pod": pod_tag, "msg": f"Resuming from verified snapshot {snap_phase} step={snap_step} val_loss={cur_val:.4f}"})
+
+    # Add completed prior-phase offsets only when phase is known
     done_offset = 0
-    for p in phases:
-        if p["name"] == phase_name:
-            break
-        done_offset += phase_steps.get(p["name"], 0)
+    if eff_phase in phase_steps:
+        for p in phases:
+            if p["name"] == eff_phase:
+                break
+            done_offset += phase_steps.get(p["name"], 0)
     global_step = total_steps if ledger.get("completed") else min(total_steps, done_offset + cur_step)
+    phase_name = eff_phase
 
     if ledger.get("completed"):
         state_cls = "COMPLETED"
