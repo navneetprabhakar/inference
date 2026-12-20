@@ -290,3 +290,47 @@ class WorkerTests(unittest.TestCase):
                 patch.object(w, "run", side_effect=InterruptedError):
             self.assertEqual(w.supervise(), 75)
             status.assert_called_once_with("PREEMPTED")
+
+    def test_three_phase_branch_from_pretrain_with_bf16_exports(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            phases = [
+                dict(name="pretrain", data="pretrain", export_bf16=True),
+                dict(name="stem_sft", data="stem_sft", init_from_phase="pretrain", export_bf16=True),
+                dict(name="instruct_sft", data="instruct_sft", init_from_phase="pretrain", export_bf16=True),
+            ]
+            cfg = dict(uri="gs://test/run", attempt="a", run_id="r", deadline=1e12, phases=phases)
+            objects = {}
+            seen_sources = {}
+            def storage(verb, src, dest=None, *extra, **kwargs):
+                if verb == "cat":
+                    return objects.get(src)
+                if isinstance(src, Path):
+                    objects[dest] = src.read_bytes()
+                elif src in objects:
+                    dest.write_bytes(objects[src])
+            def simulate(phase, source, data, output, bf16):
+                if phase["name"] != "pretrain":
+                    seen_sources[phase["name"]] = (source / "model.safetensors").read_bytes()
+                if phase["name"] != "instruct_sft":
+                    step_dir = output / "step-00000005"
+                    step_dir.mkdir(parents=True)
+                    (step_dir / "config.json").write_text("{}")
+                    (step_dir / "metadata.json").write_text('{"step": 5}')
+                    (step_dir / "model.safetensors").write_bytes(phase["name"].encode())
+                if bf16 is not None:
+                    bf16.mkdir(parents=True)
+                    (bf16 / "config.json").write_text("{}")
+                    (bf16 / "metadata.json").write_text('{"step": 5}')
+                    (bf16 / "model.safetensors").write_bytes((phase["name"] + "_bf16").encode())
+            with patch.object(worker, "storage", side_effect=storage), \
+                    patch.object(worker.subprocess, "run"), \
+                    patch.object(worker.Worker, "train", side_effect=simulate):
+                work = root / "a"
+                work.mkdir()
+                worker.Worker(cfg, work).run()
+            self.assertEqual(seen_sources["stem_sft"], b"pretrain")
+            self.assertEqual(seen_sources["instruct_sft"], b"pretrain")
+            self.assertIn("gs://test/run/runs/r/finished/pretrain_bf16/latest.json", objects)
+            self.assertIn("gs://test/run/runs/r/finished/stem_sft_bf16/latest.json", objects)
+            self.assertIn("gs://test/run/runs/r/finished/instruct_sft/latest.json", objects)

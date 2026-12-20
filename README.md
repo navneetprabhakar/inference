@@ -1,45 +1,55 @@
-# ganesh-base
+# ganesh-base, ganesh-instruct & ganesh-stem
 
-- **Model Name:** `ganesh-base`
+- **Model Family:** `ganesh-base` (Foundational Trunk), `ganesh-instruct` (Operational Orchestrator), & `ganesh-stem` (STEM, NCERT, IIT-JEE & NTA NEET Specialist)
 - **Creator:** Navneet Prabhakar
-- **Hugging Face Weights (Public Base):** [Executespec/ganesh-base](https://huggingface.co/Executespec/ganesh-base)
+- **Public Hugging Face Repositories:**
+  - **Base Trunk (`360.8M`, `24L`):** [Executespec/ganesh-base](https://huggingface.co/Executespec/ganesh-base)
+  - **Operational Orchestrator (`360.8M`, `24L`):** [Executespec/ganesh-instruct](https://huggingface.co/Executespec/ganesh-instruct)
+  - **STEM & Competitive Exam Specialist (`360.8M` `24L` & `< 500M` `497.1M` `34L`):** [Executespec/ganesh-stem](https://huggingface.co/Executespec/ganesh-stem)
 - **Origin:** 100% from-scratch random initialization (zero inherited open weights)
-- **Parameters:** `360,763,392` (`90.7%` active Transformer block weights, `9.3%` tied 32,768-token BPE embeddings)
-- **Geometry:** 24 layers, `d_model=1024`, 16 query heads / 4 KV heads (GQA), QK-RMSNorm, SwiGLU (`ffn_dim=3584`), RoPE (`theta=100,000`), full `4,096`-token causal context across all layers.
-- **Attention & Dual-Backend Execution (GPU/MPS + Cloud TPU):**
-  - **PyTorch (`cuda` / `mps` / `cpu`):** Per-segment native causal FlashAttention-2 (`F.scaled_dot_product_attention(..., is_causal=True, enable_gqa=True)`) with intra-document `<|bos|>` isolation, 0-based RoPE position resets per document, and cross-document `<|bos|>` loss masking (`-100`).
-  - **Cloud TPU (`JAX` / `Pallas`, `v5litepod` & `v6e`):** Hardware-native Pallas Causal Splash-Attention with dynamic document segment IDs, `jax.shard_map` multi-chip data-parallel step and validation (`84.9k tok/s` measured on `4`-chip `v5litepod-4` at `seq_len=4096`), atomic GCS snapshot recovery, and exact BF16 `safetensors` export parity with PyTorch.
+- **Geometries (`32,768`-Token Shared BPE, `4,096`-Token Full Causal Context):**
+  - **`360.8M` Core Trunk & Lightweight Specialists:** `360,763,392` parameters (`24` layers, `d_model=1024`, `16` query / `4` KV GQA heads, `QK-RMSNorm`, `SwiGLU` `ffn_dim=3584`, `RoPE theta=100,000`, `90.7%` active Transformer block weights).
+  - **`497.1M` (`< 500M`) Dense STEM Specialist:** `497,100,032` parameters (`34` layers, `93.25%` active Transformer block weights), expanded from the `15.39B`-token `ganesh-base` trunk via function-preserving zero-output-init depth upcycling (`0.0` Step-0 BF16 drift).
+- **Dual-Backend Execution (PyTorch GPU/MPS + Cloud TPU `v5e` & `v6e` Trillium):**
+  - **PyTorch (`cuda` / `mps` / `cpu`):** Per-segment native causal FlashAttention-2 (`F.scaled_dot_product_attention(..., is_causal=True, enable_gqa=True)`) with intra-document `<|bos|>` (`32759`) isolation, 0-based RoPE resets per document, and `-100` cross-document `<|bos|>` loss masking.
+  - **Cloud TPU (`JAX` / `Pallas`, `v5litepod-4` & `v6e-4` Trillium):** Hardware-native Pallas Causal Splash-Attention with dynamic document segment IDs, `jax.shard_map` multi-chip data-parallel step and validation (`84.9k tok/s` on `v5litepod-4` `360.8M`; `112.9k tok/s` on `v6e-4` Trillium `497.1M`), multi-branch phase DAG (`init_from_phase` & `export_bf16`), atomic GCS snapshot recovery, and exact BF16 `safetensors` round-trip parity with PyTorch.
 
 ![ganesh-base Measured Progress](docs/ganesh_base_progress_chart.png)
 
-## System Role & Uniform `360.8M` Fleet Architecture
-`ganesh-base` (`360.8M`, `24` layers fixed) serves as the **core Orchestrator and shared foundational trunk** for a verifier-gated fleet of uniform `360.8M` domain specialists (`Executespec/ganesh-base`, `Executespec/ganesh-instruct`, `Executespec/ganesh-stem`):
-1. **Operational Task Routing & Multi-Turn Execution:** Natural multi-turn English execution as `ganesh-base` (created by `Navneet Prabhakar`), strict user/assistant persona separation, and structured specialist delegation.
-2. **Context Holding & Zero-Leak Corrections:** Multi-turn state tracking, mid-dialogue updates, and zero-leak field recall across 4–5+ turns.
-3. **Symmetric Stepwise BODMAS, Algebra & Calculator Escalation:** Verified step-by-step mental BODMAS (`a*(b-c)+d` and `d+a*(b-c)`) and linear algebra for compact expressions; deterministic tool delegation for heavy computation.
-4. **Native Internal & MCP Tool Calling:** Draft-07 JSON Schema tool calling across internal functions and standard Model Context Protocol (MCP) JSON-RPC 2.0 servers (`stdio` and HTTP), missing-parameter clarification, structured `<|tool_result|>` error recovery, and strict no-call abstention.
-5. **Grounded Passage/Log Reading & Conflict Abstention:** Position-balanced multi-entity extraction, explicit abstention when evidence is missing, and conflicting-record detection.
-6. **`ganesh-stem` (`360.8M` STEM & Competitive Exam Specialist):** Branch specialist trained with anchor-replayed STEM derivations (OpenStax, NCERT, JEE/NEET/Olympiad math, physics, chemistry, biology), contract-verified dual-mode SFT, and SFT-anchored RSO-DPO — evaluated strictly in separated **`CoT (Tools-Off)`** and **`TIR (Tools-On, python_stem_exec)`** columns.
+![Cloud TPU vs GPU Per-Token Training Efficiency](docs/tpu_vs_gpu_cost_comparison.png)
 
-## Measured Status (`360.8M` From Scratch)
-- **Pretrained Base (`Executespec/ganesh-base`, `15.39B` tokens, `0` SFT steps):**
-  - **6-Benchmark Public Zero-Shot Macro (`ARC-Easy`, `ARC-Challenge`, `PIQA`, `HellaSwag`, `WinoGrande`, `BoolQ`):** **`51.60%` `acc_norm`** (`PIQA 70.0%`, `BoolQ 62.4%`, `ARC-Easy 58.8% acc / 54.8% norm`, `WinoGrande 57.6% acc / 50.4% norm`, `HellaSwag 41.2%`, `ARC-Challenge 30.8%`).
-  - **240-Case Uncontaminated Symmetry & Grounding Exam (raw base, `0` SFT steps):** **`78.8%` (`189/240`)** — including `40/40 (100%)` step-checked linear algebra, `60/60 (100%)` bi-directional 2-entity evidence & abstention, and `30/30 (100%)` symmetric BODMAS.
-- **Orchestrator Alignment (`ganesh-instruct`, `$0.00` Apple M4 MacBook Air MPS, WiSE-FT + On-Policy DPO):**
-  - **240-Case Uncontaminated Confirmation Exam:** **`83.3%` (`200/240`)** (`100%` bi-directional evidence, `100%` symmetric BODMAS, `92.5%` fact retention, `87.5%` step-checked algebra, `62.5%` unseen MCP schemas).
-  - **600-Case / 1,060-Turn Unseen Codex Orchestrator Suite:** **`48.3%` full cases (`290/600`) | `63.1%` turns (`669/1060`)** (up from `24.8%` / `149/600` raw baseline).
-  - **Multi-Turn Blind Suites:** **`77.4%` turns (`147/190`)** on Locked 4-Pillar Suite C and **`79.9%` turns (`115/144`)** on Unseen 4-Pillar Suite D (`100%` natural multi-turn chat), while retaining **`51.20%`–`51.40%`** on the 6 public zero-shot benchmarks.
-- **STEM Specialist (`ganesh-stem`, `360.8M` Fixed Geometry, Dual-Backend GPU + Cloud TPU `v5litepod-4`):**
-  - Evaluated strictly in separated **`CoT (Tools-Off)`** and **`TIR (Tools-On)`** columns across `MATH-500`, `GSM8K`, `MMLU-STEM-19`, `40`-case `STEM Precision & Missing-Variable Abstention Gate`, and held-out `JEEBench` + `NEET 2025/2026` suites (`31.58%` CoT / `36.84%` TIR on `MMLU-STEM-19` canary with `10.5%` selective tool invocation, `16.0%–19.0%` `GSM8K`, `10.0%` `MATH-500`, `45.0%` CoT `Precision Gate 40`).
+## Fleet Architecture & Design Principles
+`ganesh-base` replaces heavy monolithic MoEs with a compact, verifier-gated fleet optimized strictly for **operational precision**:
+1. **Operational Task Routing & Multi-Turn Execution:** Natural multi-turn English execution as `ganesh-base` (created by `Navneet Prabhakar`), strict user/assistant persona separation, and deterministic specialist delegation.
+2. **Context Holding & Zero-Leak Revisions:** Multi-turn entity/state tracking, mid-dialogue user corrections, and zero-leak field recall across 4–5+ turns.
+3. **Symmetric Stepwise BODMAS, Algebra & Tool Escalation:** Exact step-by-step mental BODMAS and linear algebra for compact expressions; deterministic tool delegation for heavy computation.
+4. **Native Internal & MCP Tool Calling:** Draft-07 JSON Schema tool calling across internal functions and standard Model Context Protocol (MCP) JSON-RPC 2.0 servers (`stdio` and HTTP), missing-parameter clarification, `-100`-masked Turn-1 `<|tool_result|>` error recovery, and strict no-call abstention.
+5. **Grounded Passage/Log Reading & Conflict Abstention:** Position-balanced multi-entity extraction, explicit abstention when evidence is missing, and conflicting-record detection.
+6. **`ganesh-stem` (`360.8M` & `497.1M` NCERT / IIT-JEE / NTA NEET Specialist):** Trained over vetted textbooks (OpenStax, NCERT Class 6–12, `117`-chapter JEE/NEET syllabus), structured competitive exam derivations, contrastive concept-polarity explanations (`"Explain..."`), and sandboxed `python_stem_exec` execution — evaluated strictly in separated **`CoT (Tools-Off)`** and **`TIR (Tools-On)`** columns with a hard `Tools-Off` non-regression promotion gate.
+
+## Measured Evaluation Snapshot (From-Scratch Weights)
+- **Pretrained Base (`Executespec/ganesh-base`, `360.8M`, `15.39B` tokens, `0` SFT steps):**
+  - **6-Benchmark Public Zero-Shot Macro (`ARC-Easy`, `ARC-Challenge`, `PIQA`, `HellaSwag`, `WinoGrande`, `BoolQ`):** **`51.60%` `acc_norm`** (`PIQA 68.1%–70.0%`, `BoolQ 62.1%–62.7%`, `ARC-Easy 61.2%–61.5%`, `CommonsenseQA 45.9%`, `HellaSwag 42.0%`, `ARC-Challenge 30.8%–31.1%`).
+  - **240-Case Uncontaminated Symmetry & Grounding Exam (`0` SFT steps):** **`78.8%` (`189/240`)** (`40/40` step-checked linear algebra, `60/60` bi-directional 2-entity evidence & abstention, `30/30` symmetric BODMAS).
+- **Operational Orchestrator (`Executespec/ganesh-instruct`, `360.8M`):**
+  - **240-Case Uncontaminated Confirmation Exam:** **`82.92%` (`199/240`)** (`40/40` step-checked algebra, `57/60` grounded evidence & abstention, `100%` symmetric BODMAS).
+  - **600-Case / 1,060-Turn Unseen Orchestrator & MCP Suite:** **`63.83%` full cases (`383/600`) | `77.64%` turns (`823/1,060`)**, while simultaneously lifting the **6-Benchmark Public Zero-Shot Macro to `52.20%` `acc_norm`**.
+- **STEM & Indian Competitive Exam Specialists (`ganesh-stem` `360.8M` & `497.1M`, Strict Dual-Column `CoT` vs `TIR`):**
+  - **`MATH-500`:** **`15.0%` `CoT (Tools-Off)` | `11.0%` `TIR (Tools-On)`** (`497.1M`; `14.0%` `CoT` on `360.8M`).
+  - **`GSM8K`:** **`13.0%–16.0%` `CoT (Tools-Off)` | `19.0%` `TIR (Tools-On)`**.
+  - **`MMLU-STEM-19`:** **`31.58%` `CoT (Tools-Off)` | `27.37%` `TIR (Tools-On)`** (`<= 4.2%` selective tool invocation on `360.8M`).
+  - **`40`-Case STEM Precision & Missing-Variable Abstention Gate:** **`40.0%–45.0%` `CoT` | `32.5%` `TIR`**.
+  - **Held-Out `IIT-JEE Advanced` (`JEEBench`, Official `/360` Negative-Marked Scoring):** **`42.5 / 360` `TIR` (`497.1M`) | `39.3 / 360` `CoT` (`360.8M`)**.
+  - **Held-Out `NTA NEET 2025/2026` (Official `/720` `+4/-1` Scoring):** **`94.5 / 720` `CoT` (`497.1M`, `37.5%` boxed attempt precision) | `99.0–101.2 / 720` Calibrated OMR (`360.8M`)**.
 
 ## Repository Layout
-- `ganesh_core/tokenizer.py` — 32,768 BPE tokenizer (`climbmix_32k.tiktoken`, binary-compatible with `.u16` shards) + chat/thought/tool encoder.
-- `ganesh_core/model.py` — `GaneshLM` 360.8M Transformer with Per-Segment Native Causal FlashAttention-2, KV-cached generation, and `safetensors` checkpoint IO.
-- `ganesh_core/trainer.py` & `ganesh_core/dpo.py` — Unified `mps` / `cuda` / `cpu` BF16 pretrain (with intra-document `<|bos|>` isolation), packed/unpacked SFT, configurable decoupled weight decay, and SFT-Anchored DPO trainers with 20 GiB disk-floor guard.
-- `tpus/` — Native Cloud TPU (`v5litepod` / `v6e`) JAX + Pallas Splash-Attention continual pretrain and packed SFT trainer (`tpus/model.py`, `tpus/trainer.py`), offline `--internal-ips` VM supervisor (`tpus/worker.py`), budget-capped Spot queue watchdog (`tpus/watchdog.py`, `tpus/tpu_campaign.py`, `tpus/launch_comp_stem_tpu.py`), and 4-chip HLO/watchdog unit tests (`tpus/test_tpus.py`, `tpus/test_watchdog.py`).
-- `ganesh_core/bodmas.py`, `ganesh_core/verifiers.py`, & `ganesh_core/stem_verifier.py` — Exact AST/Fraction BODMAS solver, step-checked algebra verifier, zero-leak state verifier, Draft-07 JSON Schema MCP verifier, and sandboxed `python_stem_exec` + symbolic/numeric `\boxed{}` STEM verifier.
+- `ganesh_core/tokenizer.py` — `32,768` BPE tokenizer (`climbmix_32k.tiktoken`, binary-compatible with `.u16` shards) + chat/thought/tool encoder with per-turn `"supervised": False` (`-100`) error-recovery masking.
+- `ganesh_core/model.py` & `ganesh_core/upcycle_stem_34l.py` — `GaneshLM` (`24L` `360.8M` & `34L` `497.1M`) with Per-Segment Native Causal FlashAttention-2, KV-cached generation, BF16 `safetensors` IO, and zero-drift `24L -> 34L` depth upcycling.
+- `ganesh_core/trainer.py` & `ganesh_core/dpo.py` — Unified `mps` / `cuda` / `cpu` BF16 pretrain, packed/unpacked SFT, decoupled weight decay, and SFT-Anchored RSO-DPO trainers with `20 GiB` disk-floor guard.
+- `tpus/` — Native Cloud TPU (`v5litepod` & `v6e` Trillium) JAX + Pallas Splash-Attention continual pretrain and packed SFT trainer (`tpus/model.py`, `tpus/trainer.py`, `tpus/checkpoint.py`), multi-branch phase DAG VM supervisor (`tpus/worker.py`), budget-capped Spot queue watchdog & parallel campaign launcher (`tpus/watchdog.py`, `tpus/tpu_campaign.py`, `tpus/launch_parallel_instruct_stem.py`), and offline regression tests (`tpus/test_tpus.py`, `tpus/test_watchdog.py`).
+- `ganesh_core/bodmas.py`, `ganesh_core/verifiers.py`, & `ganesh_core/stem_verifier.py` — Exact AST/Fraction BODMAS solver, step-checked algebra verifier, zero-leak state verifier, Draft-07 JSON Schema MCP verifier, and AST-sandboxed `python_stem_exec` + symbolic/numeric `\boxed{}` STEM verifier.
 - `ganesh_core/mcp_runtime.py` & `ganesh_core/builtin_mcp_server.py` — `InternalToolRegistry`, `MCPStdioClient`, `MCPHttpClient`, `ToolHub`, multi-turn `ChatSession`, and reference MCP JSON-RPC 2.0 `stdio` server.
-- `ganesh_core/build_comp_stem_v2_contract_data.py`, `ganesh_core/build_ganesh_stem_dual_sft.py`, `ganesh_core/build_ganesh_stem_dpo.py`, & `ganesh_core/run_anchored_stem_dpo_and_canary.py` — Anchor-replayed zero-overlap STEM pretrain packer, `100%`-contract-gated dual CoT/TIR SFT builder, and stratified SFT-anchored RSO-DPO + `5`-canary non-regression pipeline.
-- `ganesh_core/eval_ganesh_stem.py`, `ganesh_core/eval_indian_exams.py`, `ganesh_core/eval_public_protocols.py`, `ganesh_core/eval_public_base_suite.py`, `ganesh_core/eval_symmetry_confirm.py`, & `ganesh_core/eval_orchestrator_large_codex.py` — Dual-column STEM (`MATH-500`, `GSM8K`, `MMLU-STEM-19`, `Precision Gate 40`), held-out Indian competitive exam (`JEEBench`, `NEET 2025/2026`), public academic zero-shot, and multi-turn Orchestrator evaluation suites.
+- `ganesh_core/build_shared_v3_360m_497m.py`, `ganesh_core/build_dense_stem_10b_open_v1.py`, `ganesh_core/build_unified_nonconflicting_v4.py`, & `ganesh_core/harvest_kaggle_archive.py` — Unified zero-FineWeb textbook/exam/logic annealing & 7-pillar SFT packers across `360.8M` and `497.1M`, `1.21M`-entry `13`-gram benchmark decontamination, and `0`-open-weights Kaggle archive harvester.
+- `ganesh_core/eval_ganesh_stem.py`, `ganesh_core/eval_indian_exams.py`, `ganesh_core/eval_public_protocols.py`, `ganesh_core/eval_symmetry_confirm.py`, & `ganesh_core/eval_orchestrator_large_codex.py` — Dual-column STEM, official `/360` IIT-JEE & `/720` NTA NEET exam grading (with `<|thought|>`-prefixed OMR posterior calibration), `verify_cot_non_regression()` promotion gate, WiSE-FT weight blending, public zero-shot suites, and `600`-case multi-turn Orchestrator evaluations.
 - `ganesh_core/hf_publish.py` — Hugging Face Hub publisher for `Executespec/`.
-- `tests/` — End-to-end foundation, STEM verifier, and knowledge pipeline unit tests.
+- `tests/` — Foundation, STEM verifier, `-100` error-recovery masking, `CoT` non-regression gate, and knowledge pipeline unit tests.

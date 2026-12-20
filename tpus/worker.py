@@ -185,29 +185,45 @@ class Worker:
         source = self.work / "base_model"
         source.mkdir()
         storage("cp", "-r", inputs + "/base_model/*", str(source) + "/")
+        phase_sources = {"base_model": source}
         for i, phase in enumerate(self.cfg["phases"]):
             self.check()
             self.phase = phase["name"]
             last = i == len(self.cfg["phases"]) - 1
+            want_bf16 = last or bool(phase.get("export_bf16"))
+            init_key = phase.get("init_from_phase")
+            cur_source = phase_sources[init_key] if init_key else source
             slot = self.base + "/finished/" + self.phase
             done = self.work / (self.phase + "_done")
             if restore(slot, done, MODEL):
                 source = done
+                phase_sources[self.phase] = done
                 continue
             self.status("STAGING")
             data = self.work / (self.phase + "_data")
             data.mkdir()
             storage("cp", "-r", inputs + "/" + phase["data"] + "/*", str(data) + "/")
             out = self.work / (self.phase + "_out")
-            bf16 = (self.work / (self.phase + "_bf16")) if last else None
+            bf16 = (self.work / (self.phase + "_bf16")) if want_bf16 else None
             self.status("RUNNING")
-            self.train(phase, source, data, out, bf16)
+            self.train(phase, cur_source, data, out, bf16)
             self.check()
-            source = bf16 if last else sorted(out.glob("step-*"))[-1]
-            publish_snapshot(source, slot, self.attempt, MODEL)
+            if last:
+                publish_snapshot(bf16, slot, self.attempt, MODEL)
+                source = bf16
+            else:
+                fp32_last = sorted(out.glob("step-*"))[-1]
+                publish_snapshot(fp32_last, slot, self.attempt, MODEL)
+                if bf16 is not None:
+                    publish_snapshot(bf16, slot + "_bf16", self.attempt, MODEL)
+                    shutil.rmtree(bf16, ignore_errors=True)
+                source = fp32_last
+            phase_sources[self.phase] = source
             shutil.rmtree(data, ignore_errors=True)
             if not last:
-                # Retain the FP32 model for the transition, release large optimizer files.
+                # Retain only the final FP32 model for downstream phase transitions; release earlier snapshots & optimizer files.
+                for snap in sorted(out.glob("step-*"))[:-1]:
+                    shutil.rmtree(snap, ignore_errors=True)
                 for opt in out.glob("step-*/optimizer.safetensors"):
                     opt.unlink()
         self.phase = "done"

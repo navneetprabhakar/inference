@@ -14,9 +14,13 @@ from safetensors.numpy import save_file
 from .model import GaneshConfig
 
 
-def inspect_model(path, expected=GaneshConfig()):
+def inspect_model(path, expected=None):
     cfg = GaneshConfig(**json.loads((path / "config.json").read_text()))
-    if cfg != expected:
+    if expected is None:
+        want = GaneshConfig(n_layer=cfg.n_layer) if cfg.n_layer in (24, 34) else GaneshConfig()
+    else:
+        want = expected
+    if cfg != want:
         raise ValueError("Checkpoint architecture differs from requested model")
     with safe_open(path / "model.safetensors", framework="numpy") as f:
         if {k: tuple(f.get_slice(k).get_shape()) for k in f.keys()} != cfg.shapes():
@@ -25,9 +29,35 @@ def inspect_model(path, expected=GaneshConfig()):
 
 
 def read_arrays(path):
+    path = Path(path)
     with safe_open(path, framework="numpy") as f:
-        return {k: jax.device_put(f.get_tensor(k).astype(np.float32, copy=False))
-                for k in f.keys()}
+        bf16_keys = [k for k in f.keys() if f.get_slice(k).get_dtype() == "BF16"]
+        if not bf16_keys:
+            return {k: jax.device_put(f.get_tensor(k).astype(np.float32, copy=False))
+                    for k in f.keys()}
+    with path.open("rb") as fh:
+        hlen = struct.unpack("<Q", fh.read(8))[0]
+        hdr = json.loads(fh.read(hlen).decode("utf-8"))
+        data_base = 8 + hlen
+        raw_mm = np.memmap(path, dtype=np.uint8, mode="r")
+    out = {}
+    for k, meta in hdr.items():
+        if k == "__metadata__":
+            continue
+        s_off, e_off = meta["data_offsets"]
+        buf = raw_mm[data_base + s_off : data_base + e_off]
+        dt = meta["dtype"]
+        shape = tuple(meta["shape"])
+        if dt == "BF16":
+            u32 = np.frombuffer(buf, dtype="<u2").astype(np.uint32) << np.uint32(16)
+            arr = u32.view(np.float32).reshape(shape).copy()
+        elif dt == "F32":
+            arr = np.frombuffer(buf, dtype="<f4").reshape(shape).astype(np.float32, copy=True)
+        else:
+            raise ValueError(f"Unsupported tensor dtype {dt} for {k}")
+        out[k] = jax.device_put(arr)
+    del raw_mm
+    return out
 
 
 def inspect_optimizer(path, template, step):

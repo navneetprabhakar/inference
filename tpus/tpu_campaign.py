@@ -150,7 +150,7 @@ def build_tpu_queued_create_argv(
     zone: str,
     accelerator_type: str,
     startup_script: Path,
-    valid_until: str = "90s",
+    valid_until: str = "180s",
     service_account: str | None = None,
 ) -> list[str]:
     spec = TPU_SPOT_SPECS[accelerator_type]
@@ -208,19 +208,34 @@ def build_tpu_delete_argv(vm_name: str, *, project: str, zone: str) -> list[str]
 
 
 def phase_spec(mode, schedule, steps, seq_len, batch_size, accum, lr, save_every, eval_every,
-               allow_sft_epochs=False, data="shards", weight_decay=0.1):
+               allow_sft_epochs=False, data="shards", weight_decay=0.1, *,
+               phase_name=None, train_only_layers=None, warmup=None, decay=None, window_offset=0,
+               init_from_phase=None, export_bf16=False):
     if min(steps, seq_len, batch_size, accum, save_every, eval_every) < 1 or not 0 < lr < 1 or not 0 <= weight_decay <= 1:
         raise TPUSafetyError("Invalid training configuration")
-    if seq_len % 128 or seq_len > 4096 or (allow_sft_epochs and mode != "sft"):
+    if seq_len % 128 or seq_len > 4096 or (allow_sft_epochs and mode != "sft") or window_offset < 0 or (window_offset and mode != "pretrain"):
         raise TPUSafetyError("Invalid sequence length or replay settings")
     flags = ["--mode", mode, "--schedule", schedule, "--steps", steps, "--seq-len", seq_len,
              "--batch-size", batch_size, "--accum", accum, "--lr", lr,
              "--save-every", save_every, "--eval-every", eval_every]
+    if warmup is not None:
+        flags.extend(["--warmup", warmup])
+    if decay is not None:
+        flags.extend(["--decay", decay])
+    if window_offset:
+        flags.extend(["--window-offset", window_offset])
     if weight_decay != 0.1:
         flags.extend(["--weight-decay", weight_decay])
     if allow_sft_epochs:
         flags.append("--allow-sft-epochs")
-    return dict(name=mode, data=data, flags=list(map(str, flags)))
+    if train_only_layers:
+        flags.extend(["--train-only-layers", train_only_layers])
+    spec = dict(name=(phase_name or mode), data=data, flags=list(map(str, flags)))
+    if init_from_phase:
+        spec["init_from_phase"] = str(init_from_phase)
+    if export_bf16:
+        spec["export_bf16"] = True
+    return spec
 
 
 def render_vm_startup_script(*, campaign_gcs, chips, vm_name="preview", run_id="preview",

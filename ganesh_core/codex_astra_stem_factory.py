@@ -73,7 +73,7 @@ BATCH_OUTPUT_SCHEMA: dict[str, Any] = {
                 "properties": {
                     "item_kind": {
                         "type": "string",
-                        "enum": ["numerical", "mcq_quant", "conceptual_mcq"],
+                        "enum": ["numerical", "mcq_quant", "conceptual_mcq", "concept_explanation"],
                     },
                     "exam_track": {"type": "string"},
                     "subject": {"type": "string"},
@@ -194,6 +194,63 @@ CURRICULUM_SPECS: list[tuple[str, str, str, str]] = [
     # --- GATE CS / Engineering Mathematics ---
     ("GATE CS & Undergraduate STEM", "Computer Science", "Algorithms & Discrete Math: Recurrence Relations, Master Theorem, Graph Shortest Paths/MST, Hashing Collisions & Combinatorics", "5 numerical + 3 mcq_quant"),
     ("GATE CS & Undergraduate STEM", "Computer Science", "Operating Systems, Computer Architecture & Networks: Page Table Memory Sizing, Cache Hit-Time AMAT, CPU Scheduling Turnaround & Subnet/CRC Math", "6 numerical + 2 mcq_quant"),
+    # --- COMPLETE REMAINING NCERT CLASS 11-12, IIT-JEE & NEET CHAPTERS (FULL 117-CHAPTER SYLLABUS) ---
+    # Physics (Remaining 10 NCERT 11-12 Chapters)
+    ("IIT-JEE Main & NEET", "Physics", "Units, Dimensions, Dimensional Homogeneity, Vernier Callipers, Screw Gauge Least Count & Significant Figures", "5 numerical + 2 mcq_quant"),
+    ("IIT-JEE Main & NEET", "Physics", "Mechanical Properties of Solids: Stress-Strain Curve, Hooke's Law, Young's/Bulk/Shear Modulus & Elastic Energy Density", "5 numerical + 2 mcq_quant"),
+    ("IIT-JEE Main & NEET", "Physics", "Thermal Properties of Matter: Thermal Expansion, Calorimetry Phase Changes, Conduction Rods, Newton's Cooling & Stefan-Wien Laws", "5 numerical + 2 mcq_quant"),
+    ("NEET & NCERT Class 12", "Physics", "Magnetism and Matter: Bar Magnet Axial/Equatorial Dipoles, Earth's Magnetism & Dia/Para/Ferromagnetic Susceptibility", "3 numerical + 4 conceptual_mcq"),
+    ("NEET & IIT-JEE Main", "Physics", "Electromagnetic Waves: Displacement Current, Poynting Vector, E/B Field Amplitude Ratio & EM Spectrum Applications", "4 numerical + 3 conceptual_mcq"),
+    ("IIT-JEE Main & NEET", "Physics", "Optical Instruments: Simple/Compound Microscope, Astronomical Telescope Magnifying Power & Resolving Power", "5 numerical + 2 mcq_quant"),
+    ("IIT-JEE Main & NEET", "Physics", "Atoms & Nuclei: Rutherford Impact Parameter, Mass Defect Binding Energy Curve, Q-Value Alpha/Beta Decay & Fission/Fusion", "5 numerical + 2 mcq_quant"),
+    ("IIT-JEE Advanced", "Physics", "Pure Rolling vs Slipping Transitions, Instantaneous Axis of Rotation, Zero Static-Friction Work & Angular Momentum Conservation", "5 numerical + 2 conceptual_mcq"),
+    ("IIT-JEE Advanced", "Physics", "Surface Tension Excess Pressure in Drops/Bubbles, Capillary Rise in Tilted/Insufficient Tubes & Poiseuille Viscosity", "5 numerical + 2 mcq_quant"),
+    ("IIT-JEE Advanced", "Physics", "Damped/Forced Oscillations, Organ Pipes End Correction, Beats & Moving-Reflector Doppler Effect", "5 numerical + 2 mcq_quant"),
+    # Chemistry (Remaining 15 NCERT 11-12 Physical, Inorganic & Organic Chapters)
+    ("IIT-JEE Main & NEET", "Chemistry", "States of Matter & Real Gases: Ideal Gas Mixtures, Dalton's Partial Pressure, Graham's Effusion & van der Waals Compressibility Z", "5 numerical + 2 mcq_quant"),
+    ("IIT-JEE Main & NEET", "Chemistry", "Solid State: Unit Cell Packing Efficiency, FCC/BCC/HCP Density Formula, Octahedral/Tetrahedral Voids & Schottky/Frenkel Defects", "4 numerical + 3 conceptual_mcq"),
+    ("NEET & IIT-JEE Main", "Chemistry", "Redox Reactions: Oxidation Number Balancing, Disproportionation, n-Factor & Equivalent Weight in Acid/Base/Neutral Media", "4 numerical + 3 mcq_quant"),
+    ("NEET & NCERT Class 12", "Chemistry", "Surface Chemistry: Physisorption vs Chemisorption, Freundlich Isotherm, Lyophilic/Lyophobic Colloids & Hardy-Schulze Coagulation", "7 conceptual_mcq"),
+    ("NEET & NCERT Class 11", "Chemistry", "Hydrogen & s-Block Elements: Hydrides, H2O2 Volume Strength, Alkali/Alkaline Earth Anomalous Li/Be Behavior & Na2CO3/CaSO4 Compounds", "2 numerical + 5 conceptual_mcq"),
+    ("NEET & IIT-JEE Main", "Chemistry", "p-Block Group 13 & 14: Diborane Banana Bonds, Borax/Boric Acid, Inert Pair Effect, Silicates, Silicones & CO/CO2/SiO2", "7 conceptual_mcq"),
+    ("NEET & IIT-JEE Main", "Chemistry", "p-Block Group 15 & 16: NH3/HNO3 Reactions, Phosphorus Allotropes & Oxoacids Basicity, Ozone, SO2 & H2SO4 Contact Process", "7 conceptual_mcq"),
+    ("NEET & IIT-JEE Main", "Chemistry", "p-Block Group 17 & 18: Halogen Oxidizing Power, Interhalogens, Chlorine Oxoacid Acidity & Xenon Fluorides/Oxides VSEPR Geometry", "7 conceptual_mcq"),
+    ("NEET & IIT-JEE Main", "Chemistry", "d- and f-Block Elements: Transition Metal Variable Oxidation States, KMnO4 & K2Cr2O7 Redox Chemistry & Lanthanoid Contraction", "2 mcq_quant + 5 conceptual_mcq"),
+    ("IIT-JEE Advanced & NEET", "Chemistry", "Metallurgy & Ellingham Diagrams: Froth Flotation, Mond/Van Arkel Refining, Roasting/Calcination & Fe/Cu/Al/Zn Extraction", "7 conceptual_mcq"),
+    ("IIT-JEE Advanced & NEET", "Chemistry", "Qualitative Inorganic Analysis: Flame Tests, Carbonate/Sulfide/Halide Anion Tests & Group I-VI Cation Precipitation Reagents", "7 conceptual_mcq"),
+    ("NEET & IIT-JEE Main", "Chemistry", "Hydrocarbons: Free-Radical Halogenation, Markovnikov vs Peroxide Anti-Markovnikov, Ozonolysis, Terminal Alkyne Acidity & Friedel-Crafts", "7 conceptual_mcq"),
+    ("IIT-JEE Main & NEET", "Chemistry", "Haloalkanes & Haloarenes: SN1 vs SN2 Stereochemistry/Solvent Polarity, Saytzeff vs Hofmann E2, Grignard Reagents & Aryl Halide SNAr", "7 conceptual_mcq"),
+    ("NEET & IIT-JEE Main", "Chemistry", "Alcohols, Phenols & Ethers: Lucas Test, Reimer-Tiemann, Kolbe's Reaction, Williamson Ether Synthesis & HI Cleavage of Ethers", "7 conceptual_mcq"),
+    ("NEET & IIT-JEE Main", "Chemistry", "Practical Organic Chemistry & Environmental Chemistry: Lassaigne's Test, Kjeldahl/Dumas Estimation,BOD, Photochemical Smog & Green Chemistry", "3 numerical + 4 conceptual_mcq"),
+    # Biology (Remaining 18 NCERT 11-12 High-Weightage NEET Chapters)
+    ("NEET & NCERT Class 11", "Biology", "The Living World & Taxonomic Hierarchy: Binomial Nomenclature, ICBN/ICZN Rules, Taxonomic Categories & Herbarium/Keys", "7 conceptual_mcq"),
+    ("NEET & NCERT Class 11", "Biology", "Monera, Protista, Fungi & Viruses: Archaebacteria, Cyanobacteria Heterocysts, Diatoms, Slime Moulds, Ascomycetes/Basidiomycetes, Viroids & Prions", "7 conceptual_mcq"),
+    ("NEET & NCERT Class 11", "Biology", "Plant Kingdom: Chlorophyceae/Phaeophyceae/Rhodophyceae Pigments & Stored Food, Heterospory in Selaginella/Salvinia & Haplo-Diplontic Cycles", "7 conceptual_mcq"),
+    ("NEET & NCERT Class 11", "Biology", "Animal Kingdom: Porifera Canal System, Cnidaria Metagenesis, Platyhelminthes/Aschelminthes/Annelida/Arthropoda/Echinodermata & Chordate Classes", "7 conceptual_mcq"),
+    ("NEET & NCERT Class 11", "Biology", "Morphology of Flowering Plants: Root/Stem/Leaf Modifications, Phyllotaxy, Placentation Types & Fabaceae/Solanaceae/Liliaceae Floral Formulas", "7 conceptual_mcq"),
+    ("NEET & NCERT Class 11", "Biology", "Anatomy of Flowering Plants: Meristems, Dicot vs Monocot Root/Stem/Leaf Vascular Bundles, Casparian Strips & Secondary Cambium Growth", "7 conceptual_mcq"),
+    ("NEET & NCERT Class 11", "Biology", "Structural Organisation in Animals: Epithelial/Connective/Muscular/Neural Tissues, Tight/Gap Junctions & Frog/Cockroach Anatomy", "7 conceptual_mcq"),
+    ("NEET & NCERT Class 11", "Biology", "Cell: The Unit of Life: Prokaryotic Envelope, Endomembrane System (ER, Golgi, Lysosome), Mitochondria, Plastids, 70S/80S Ribosomes & Cilia 9+2", "7 conceptual_mcq"),
+    ("NEET & NCERT Class 11", "Biology", "Biomolecules & Enzymes: Primary-Quaternary Protein Structure, Zwitterions, DNA B-Form Pitch, Competitive vs Non-Competitive Km/Vmax Inhibition", "2 mcq_quant + 5 conceptual_mcq"),
+    ("NEET & NCERT Class 11", "Biology", "Transport in Plants & Mineral Nutrition: Symplast/Apoplast, Transpiration Pull, Phloem Pressure-Flow & Rhizobium Nitrogenase Root Nodules", "7 conceptual_mcq"),
+    ("NEET & NCERT Class 11", "Biology", "Photosynthesis & Respiration Deep Dive: PS-II/PS-I Z-Scheme, Chemiosmotic Proton Gradient, RuBisCO Photorespiration, Kranz C4 & ETS Complexes I-V", "3 mcq_quant + 4 conceptual_mcq"),
+    ("NEET & NCERT Class 11", "Biology", "Plant Growth & Development: Auxin, Gibberellin, Cytokinin, Ethylene, Abscisic Acid Antagonism, Photoperiodism & Vernalisation", "7 conceptual_mcq"),
+    ("NEET & NCERT Class 11", "Biology", "Digestion, Breathing & Excretion: GI Enzymes, Bohr/Haldane O2-CO2 Transport, JGA Renin-Angiotensin-Aldosterone & Loop of Henle Counter-Current", "7 conceptual_mcq"),
+    ("NEET & NCERT Class 12", "Biology", "Sexual Reproduction in Flowering Plants: Microsporogenesis, 7-Celled 8-Nucleate Embryo Sac, Geitonogamy/Xenogamy, Triple Fusion & Apomixis", "2 numerical + 5 conceptual_mcq"),
+    ("NEET & NCERT Class 12", "Biology", "Human Reproduction & Reproductive Health: Spermatogenesis vs Oogenesis, LH Surge, Placental Hormones, Contraceptives, MTP & ART (IVF/ZIFT/GIFT/ICSI)", "7 conceptual_mcq"),
+    ("NEET & NCERT Class 12", "Biology", "Genetic Disorders & Chromosomal Abnormalities: Haemophilia, Colour Blindness, Sickle-Cell, PKU, Thalassemia & Down/Klinefelter/Turner Syndromes", "3 mcq_quant + 4 conceptual_mcq"),
+    ("NEET & NCERT Class 12", "Biology", "Biotechnology Applications: Bt Cry Proteins against Bollworms, RNA Interference in Meloidogyne, C-Peptide Humulin, ADA Gene Therapy & Biopiracy", "7 conceptual_mcq"),
+    ("NEET & NCERT Class 12", "Biology", "Biodiversity, Conservation & Environmental Issues: Species-Area log S = log C + Z log A, Rivet Popper, Hotspots, In-Situ/Ex-Situ & Eutrophication", "2 numerical + 5 conceptual_mcq"),
+    # Mathematics (Remaining 9 NCERT 11-12 & IIT-JEE Advanced Chapters)
+    ("IIT-JEE Main & NCERT Class 11-12", "Mathematics", "Sets, Relations & Functions: Equivalence Relations, Bijective Function Counting, Domain/Range, Composite & Inverse Functions", "5 numerical + 2 mcq_quant"),
+    ("IIT-JEE Advanced", "Mathematics", "Properties & Solution of Triangles: Sine/Cosine/Napier Projection Rules, Inradius r, Circumradius R, Exradii & Pedal Triangle", "5 numerical + 2 mcq_quant"),
+    ("IIT-JEE Advanced", "Mathematics", "Conic Sections Deep Dive: Parabola Focal Chords, Ellipse Director Circle/Auxiliary Eccentricity & Rectangular Hyperbola Asymptotes", "5 numerical + 2 mcq_quant"),
+    ("IIT-JEE Main & Advanced", "Mathematics", "Indefinite Integration: Trigonometric/Hyperbolic Substitutions, Euler/Chebyshev Rational Forms & Reduction Formulas", "5 numerical + 2 mcq_quant"),
+    ("IIT-JEE Main & NCERT Class 11-12", "Mathematics", "Statistics & Linear Programming: Mean Deviation, Variance/Standard Deviation under Linear Shifts & Corner-Point Feasible Region", "5 numerical + 2 mcq_quant"),
+    ("IIT-JEE Main", "Mathematics", "Mathematical Reasoning: Truth Tables, Contrapositive/Converse, Tautologies, De Morgan Quantifier Negations & Boolean Switching", "3 numerical + 4 mcq_quant"),
+    ("IIT-JEE Advanced", "Mathematics", "Functional Equations & Classical Inequalities: Cauchy-Schwarz, Jensen's Convexity, Titu's Lemma & Cauchy Functional Identities", "6 numerical + 1 mcq_quant"),
+    ("IIT-JEE Advanced", "Mathematics", "3D Planes & Lines Mastery: Image of Point/Line in Plane, Coplanarity of Lines, Family of Planes & Tetrahedron Volume", "6 numerical + 1 mcq_quant"),
+    ("IIT-JEE Advanced", "Mathematics", "Combinatorial Probability: Inclusion-Exclusion Principle, Bayes Posterior Updating, Markov Transitions & Geometric Waiting Time", "6 numerical + 1 mcq_quant"),
 ]
 
 
@@ -224,7 +281,14 @@ def build_extended_exam_banlist() -> set[int]:
     return ban
 
 
-def build_batch_prompt(spec: tuple[str, str, str, str], batch_id: int, items_per_batch: int, rng_seed: int) -> str:
+def build_batch_prompt(
+    spec: tuple[str, str, str, str],
+    batch_id: int,
+    items_per_batch: int,
+    rng_seed: int,
+    *,
+    jee_adv_neet_gap_focus: bool = False,
+) -> str:
     exam_track, subject, topic, mix_rule = spec
     rng = random.Random(rng_seed)
     angle = rng.choice([
@@ -233,16 +297,37 @@ def build_batch_prompt(spec: tuple[str, str, str, str], batch_id: int, items_per
         "Design crystal-clear step-by-step intermediate arithmetic in `tools_off_cot_solution` so a compact 360M dense model learns explicit mental calculation steps.",
         "Emphasize authentic NCERT / NTA NEET / JEE Main & Advanced exam phrasing, assertion-reason or multi-statement elimination for MCQs, and dimensional sanity checks.",
     ])
+    if jee_adv_neet_gap_focus:
+        if subject in ("Physics", "Mathematics"):
+            angle = (
+                "INDIAN EXAM GAP FOCUS (IIT-JEE ADVANCED MULTI-CONCEPT): Combine 2-3 coupled syllabus concepts in a single "
+                "non-trivial JEE Advanced problem (emphasize non-negative integer / numerical-value answers and multi-step "
+                "symbolic elimination; avoid trivial 1-formula plug-and-chug)."
+            )
+        elif subject == "Chemistry":
+            angle = (
+                "INDIAN EXAM GAP FOCUS (JEE ADVANCED + NEET NCERT CHEMISTRY): Emphasize multi-step Organic reagent road-maps "
+                "(stereochemistry, named reactions, ozonolysis/aldol/Grignard chains), NCERT Inorganic periodic/coordination/p-d-f block "
+                "exceptions, Statement-I / Statement-II or Match-List MCQs, and multi-concept Physical Chemistry numericals."
+            )
+        else:
+            angle = (
+                "INDIAN EXAM GAP FOCUS (NTA NEET NCERT CLASS 11-12 LINE-BY-LINE): Focus strictly on NCERT Class 11-12 Botany, "
+                "Plant Physiology, Genetics, Biotechnology, Ecology, and Human Physiology using authentic NTA NEET formats: "
+                "Assertion-Reason (A/R), Statement-I & Statement-II, Match List-I with List-II, and exact NCERT exception traps."
+            )
     return (
         f"Do NOT run any shell commands or tools. Directly output valid JSON matching the schema.\n"
         f"Batch #{batch_id} | Track: {exam_track} | Subject: {subject} | Topic: {topic}\n"
         f"Generate:\n"
         f"1) `concept_note`: A dense 170-260 word textbook summary (0% conversational filler, no 'Here is...') of the core laws, key equations, edge cases, and NCERT/exam facts for `{topic}`.\n"
-        f"2) `items`: Exactly {items_per_batch} distinct, original exam-grade problems ({mix_rule}). {angle}\n"
+        f"2) `items`: Exactly {items_per_batch} distinct, original items: include BOTH exam problems ({mix_rule}) AND at least 2 `concept_explanation` user-tutoring items. {angle}\n"
         f"CRITICAL VERIFICATION RULES:\n"
+        f"- Keep every `tools_off_cot_solution` concise and information-dense (`<= 190` words, zero fluff) so a 360M dense model learns crisp reasoning and clean `<|eos|>` stopping.\n"
         f"- For `numerical` and `mcq_quant`: `python_verification_code` MUST be 100% self-contained Python 3 (only standard `math`, `fractions`, `decimal`, `cmath`, `itertools`, `statistics`, `numpy`, or `sympy` — NO external packages, NO input(), NO comments-only) that computes the problem from scratch and calls `print(...)` with ONLY the final bare answer (or single option letter `A`/`B`/`C`/`D` for `mcq_quant`).\n"
-        f"- `tools_off_cot_solution` MUST show every equation substitution and intermediate arithmetic calculation explicitly (without mentioning Python!) and MUST end with `\\boxed{{<answer>}}` matching `expected_final_answer` AND the printed output of `python_verification_code`.\n"
-        f"- For `conceptual_mcq`: include 4 labeled choices `(A) ... (B) ... (C) ... (D) ...` in `problem`, set `python_verification_code` to `\"\"`, set `expected_final_answer` to `\"A\"`, `\"B\"`, `\"C\"`, or `\"D\"`, and end `tools_off_cot_solution` with `\\boxed{{A}}` (or B/C/D)."
+        f"- For `numerical` and `mcq_quant`: `tools_off_cot_solution` MUST show every equation substitution and intermediate arithmetic calculation explicitly (without mentioning Python!) and MUST end with `\\boxed{{<answer>}}` matching `expected_final_answer` AND the printed output of `python_verification_code`.\n"
+        f"- For `conceptual_mcq`: include 4 labeled choices `(A) ... (B) ... (C) ... (D) ...` in `problem`, set `python_verification_code` to `\"\"`, set `expected_final_answer` to `\"A\"`, `\"B\"`, `\"C\"`, or `\"D\"`, and end `tools_off_cot_solution` with `\\boxed{{A}}` (or B/C/D).\n"
+        f"- For `concept_explanation`: `problem` MUST be a natural open-ended student question asking to explain, compare, or derive a core concept/mechanism in `{topic}` (e.g. 'Explain how...', 'Why does...', 'Compare X and Y...', NO multiple-choice options and NO `\\boxed{{}}` request). `tools_off_cot_solution` MUST be an accurate, structured 80-170 word scientific explanation with exact governing equations/mechanisms and MUST NOT contain `\\boxed{{}}`. Set `python_verification_code` to `\"\"` and set `expected_final_answer` to 2 or 3 pipe-separated lowercase mandatory scientific keywords that appear in `tools_off_cot_solution` (e.g. `\"repressor|allolactose\"` or `\"carbocation|inversion\"`)."
     )
 
 
@@ -260,21 +345,69 @@ def verify_and_expand_item(
     py_code = str(item.get("python_verification_code", "")).strip()
     exp_ans = str(item.get("expected_final_answer", "")).strip()
 
-    if len(prob) < 25 or len(cot_sol) < 40 or not exp_ans:
+    if len(prob) < 20 or len(cot_sol) < 40 or not exp_ans:
         return [], None, "too_short_or_empty_answer"
     if not is_clean_text(prob) or not is_clean_text(cot_sol):
         return [], None, "failed_is_clean_text"
     if not is_decontaminated(prob, ban):
         return [], None, "13gram_contaminated"
+
+    sft_rows: list[dict[str, Any]] = []
+    track_tag = re.sub(r"[^a-z0-9]+", "_", f"{item.get('exam_track', '')}_{item.get('subject', '')}".lower()).strip("_")
+
+    if kind == "concept_explanation":
+        if "\\boxed{" in cot_sol or "\\boxed{" in prob or "(A)" in prob:
+            return [], None, "explanation_must_not_contain_boxed_or_mcq"
+        req_terms = [t.strip().lower() for t in exp_ans.split("|") if len(t.strip()) >= 3]
+        if not req_terms or not all(t in cot_sol.lower() for t in req_terms):
+            return [], None, f"explanation_missing_keywords:{exp_ans}"
+        if len(tok.encode_ordinary(cot_sol)) > 260:
+            return [], None, "explanation_too_verbose"
+
+        cot_expl = {
+            "category": f"explain_cot_{track_tag}",
+            "exam_track": item.get("exam_track"),
+            "subject": item.get("subject"),
+            "topic": item.get("topic"),
+            "messages": [
+                {"role": "system", "content": COT_SYS_PROMPT},
+                {"role": "user", "content": prob},
+                {"role": "assistant", "thought": thought, "content": cot_sol},
+            ],
+        }
+        if audit_sft_row(cot_expl, tok, max_seq_len=max_seq_len)[0]:
+            sft_rows.append(cot_expl)
+
+        tir_expl = {
+            "category": f"explain_tir_notool_{track_tag}",
+            "exam_track": item.get("exam_track"),
+            "subject": item.get("subject"),
+            "topic": item.get("topic"),
+            "tools": [PYTHON_STEM_TOOL],
+            "messages": [
+                {"role": "system", "content": STEM_SYS_PROMPT},
+                {"role": "user", "content": prob},
+                {
+                    "role": "assistant",
+                    "thought": "Conceptual explanation request; explain accurately without invoking Python.",
+                    "content": cot_sol,
+                },
+            ],
+        }
+        if audit_sft_row(tir_expl, tok, max_seq_len=max_seq_len)[0]:
+            sft_rows.append(tir_expl)
+
+        if not sft_rows:
+            return [], None, "failed_sft_audit"
+        pt_expl = f"Subject: {item.get('subject')} ({item.get('exam_track')}) — {item.get('topic')}\nQuestion: {prob}\nExplanation: {cot_sol}"
+        return sft_rows, pt_expl, "ok"
+
     if "\\boxed{" not in cot_sol:
         cot_sol = f"{cot_sol}\nTherefore, the final answer is \\boxed{{{exp_ans}}}."
 
     boxed_in_cot = extract_last_boxed(cot_sol)
     if not boxed_in_cot or not verify_stem_answer(cot_sol, exp_ans):
         return [], None, f"cot_boxed_mismatch:{boxed_in_cot}!={exp_ans}"
-
-    sft_rows: list[dict[str, Any]] = []
-    track_tag = re.sub(r"[^a-z0-9]+", "_", f"{item.get('exam_track', '')}_{item.get('subject', '')}".lower()).strip("_")
 
     if kind in ("numerical", "mcq_quant"):
         if not py_code:
@@ -395,8 +528,12 @@ def run_single_codex_batch(
     schema_path: Path,
     empty_cwd: Path,
     timeout_sec: int = 300,
+    jee_adv_neet_gap_focus: bool = False,
 ) -> dict[str, Any]:
-    prompt = build_batch_prompt(spec, batch_id, items_per_batch, rng_seed=20261215 + batch_id * 131)
+    prompt = build_batch_prompt(
+        spec, batch_id, items_per_batch, rng_seed=20261215 + batch_id * 131,
+        jee_adv_neet_gap_focus=jee_adv_neet_gap_focus,
+    )
     t0 = time.perf_counter()
     with tempfile.NamedTemporaryFile(prefix=f"codex_b{batch_id}_", suffix=".json", dir=empty_cwd, delete=False) as tf:
         out_p = Path(tf.name)
@@ -461,6 +598,7 @@ def run_factory(
     items_per_batch: int = 8,
     max_batches: int = 800,
     target_tokens: int = 24_000_000,
+    jee_adv_neet_gap_focus: bool = False,
 ) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
     disk_guard(out_dir, extra_bytes=2 * (1024**3))
@@ -542,6 +680,7 @@ def run_factory(
                     items_per_batch=items_per_batch,
                     schema_path=schema_path,
                     empty_cwd=empty_cwd,
+                    jee_adv_neet_gap_focus=jee_adv_neet_gap_focus,
                 )
                 in_flight[fut] = next_b
                 next_b += 1
@@ -684,6 +823,7 @@ def main() -> int:
     ap.add_argument("--items-per-batch", type=int, default=8)
     ap.add_argument("--max-batches", type=int, default=1200)
     ap.add_argument("--target-tokens", type=int, default=24_000_000)
+    ap.add_argument("--jee-adv-neet-gap-focus", action="store_true")
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
     if args.self_test:
@@ -696,6 +836,7 @@ def main() -> int:
         items_per_batch=args.items_per_batch,
         max_batches=args.max_batches,
         target_tokens=args.target_tokens,
+        jee_adv_neet_gap_focus=args.jee_adv_neet_gap_focus,
     )
     return 0
 

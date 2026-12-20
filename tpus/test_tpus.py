@@ -22,7 +22,7 @@ from .data import PackedSFTShardDataset, PretrainShardDataset
 from .model import GaneshConfig, make_loss
 from .pack_sft import pack_sft_directory
 from .tpu_campaign import TPUSafetyError, build_parser as build_campaign_parser, cmd_plan, cmd_watchdog, new_ledger, remaining_budget_seconds, save_ledger
-from .trainer import main, make_eval_step, make_optimizer, make_step, normalize_totals, parse_args, shard_signature
+from .trainer import build_trainable_mask, main, make_eval_step, make_optimizer, make_step, normalize_totals, parse_args, parse_layer_indices, shard_signature
 
 
 class TestTPUs(unittest.TestCase):
@@ -283,6 +283,73 @@ class TestTPUs(unittest.TestCase):
             save_ledger(ledger_p, capped)
             with self.assertRaises(TPUSafetyError):
                 remaining_budget_seconds(capped)
+
+    def test_34l_export_and_layer_freeze_zero_drift(self):
+        cfg34 = GaneshConfig(n_layer=34)
+        self.assertEqual(sum(int(np.prod(s)) for s in cfg34.shapes().values()), 497_100_032)
+        active = parse_layer_indices("6,9,12,15,18,21,24,27,30,32")
+        self.assertEqual(active, (6, 9, 12, 15, 18, 21, 24, 27, 30, 32))
+        mask34 = build_trainable_mask(cfg34.shapes().keys(), active)
+        params34 = {k: jax.ShapeDtypeStruct(v, jnp.float32) for k, v in cfg34.shapes().items()}
+        batches34 = dict.fromkeys(("input_ids", "pos_ids", "doc_ids", "labels"),
+                                  jax.ShapeDtypeStruct((32, 2, 4096), jnp.int32))
+        opt34 = make_optimizer(762, 76, 190, 1e-4, weight_decay=0.01)
+        state34 = jax.eval_shape(opt34.init, params34)
+        step34 = make_step(make_loss(cfg34, 4096), opt34, trainable_mask=mask34)
+        graph34 = export.export(step34, platforms=("tpu",))(params34, state34, batches34)
+        self.assertEqual(graph34.platforms, ("tpu",))
+
+        # Concrete CPU execution with high weight_decay=0.1 must leave frozen blocks & embeddings bit-exact
+        tiny_cfg = GaneshConfig(n_layer=3, d_model=128, n_heads=2, n_kv_heads=1, ffn_dim=256, vocab_size=512)
+        torch.manual_seed(7)
+        tiny_model = GaneshLM(TorchConfig(**vars(tiny_cfg))).eval()
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            tiny_model.save_pretrained(root)
+            orig = checkpoint.read_arrays(root / "model.safetensors")
+        tiny_mask = build_trainable_mask(orig.keys(), (1,))
+        tiny_opt = make_optimizer(10, 1, 2, 1e-3, weight_decay=0.1)
+        tiny_state = tiny_opt.init(orig)
+        tiny_step = make_step(make_loss(tiny_cfg, 128, interpret=True, dtype=jnp.float32),
+                              tiny_opt, trainable_mask=tiny_mask)
+        ids = np.arange(1, 129, dtype=np.int32)[None, None, :]
+        lbl = np.roll(ids, -1, axis=-1)
+        lbl[:, :, -1] = -100
+        batch = {"input_ids": ids, "pos_ids": np.arange(128, dtype=np.int32)[None, None, :],
+                 "doc_ids": np.zeros_like(ids), "labels": lbl}
+        updated, _, loss_val, grad_norm = tiny_step({k: v.copy() for k, v in orig.items()}, tiny_state, batch)
+        self.assertTrue(np.isfinite(float(loss_val)))
+        self.assertGreater(float(grad_norm), 0.0)
+        moved = 0
+        for k, before in orig.items():
+            after = np.asarray(updated[k])
+            if k.startswith("layers.1."):
+                if not np.array_equal(after, np.asarray(before)):
+                    moved += 1
+            else:
+                np.testing.assert_array_equal(after, np.asarray(before), err_msg=f"Frozen tensor drifted: {k}")
+        self.assertEqual(moved, 11)
+
+    def test_bf16_read_arrays_and_branching_phase_spec(self):
+        from .tpu_campaign import phase_spec
+
+        tiny_cfg = GaneshConfig(n_layer=2, d_model=64, n_heads=2, n_kv_heads=1, ffn_dim=128, vocab_size=256)
+        params = {k: jax.device_put(np.linspace(-0.5, 0.5, int(np.prod(shp)), dtype=np.float32).reshape(shp))
+                  for k, shp in tiny_cfg.shapes().items()}
+        with tempfile.TemporaryDirectory() as d:
+            bf16_dir = Path(d) / "bf16_export"
+            checkpoint.save_bf16_export(bf16_dir, tiny_cfg, params, {"step": 10})
+            reloaded = checkpoint.read_arrays(bf16_dir / "model.safetensors")
+            self.assertEqual(set(reloaded.keys()), set(params.keys()))
+            for k in params:
+                self.assertEqual(reloaded[k].dtype, jnp.float32)
+                np.testing.assert_allclose(np.asarray(reloaded[k]), np.asarray(params[k]), atol=4e-3)
+
+        sp = phase_spec("sft", "cosine", 100, 4096, 2, 32, 2e-5, 50, 50,
+                        data="instruct_sft_v4", phase_name="instruct_sft",
+                        init_from_phase="pretrain", export_bf16=True)
+        self.assertEqual(sp["init_from_phase"], "pretrain")
+        self.assertTrue(sp["export_bf16"])
 
 
 if __name__ == "__main__":

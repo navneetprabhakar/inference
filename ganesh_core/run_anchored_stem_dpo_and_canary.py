@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import argparse
 from collections import defaultdict
+import gc
 import json
+import logging
 from pathlib import Path
 import random
 import shutil
@@ -47,22 +49,26 @@ from ganesh_core.tokenizer import GaneshTokenizer
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def build_stratified_dpo_pool(out_jsonl: Path, *, per_cell: int = 80, seed: int = 20261216) -> dict[str, int]:
-    """Assemble a contract-verified stratified pool across all 6 CoT/TIR cells for balanced RSO-DPO."""
+def build_stratified_dpo_pool(out_jsonl: Path, *, per_cell: int = 56, seed: int = 20261217) -> dict[str, int]:
+    """Assemble a contract-verified stratified pool across all 7 CoT/TIR/ErrorFix cells for balanced RSO-DPO."""
     rng = random.Random(seed)
     tok = GaneshTokenizer()
     buckets: dict[str, list[dict[str, Any]]] = defaultdict(list)
 
     for r in build_missing_var_cot_rows(count=400, seed=seed):
         c = "tir_abstain_id" if r.get("tools") else "cot_abstain_id"
-        if len(buckets[c]) < per_cell and verify_sft_contract(r, tok, c)[0]:
+        if len(buckets[c]) < (per_cell // 2) and verify_sft_contract(r, tok, c)[0]:
             r["contract_cell"] = c
             buckets[c].append(r)
 
     sources = [
+        ROOT / "datasets/unified_stem_v4/sft_raw/train.jsonl",
+        ROOT / "datasets/codex_sol_stem_bulk_v3/sft_dual_verified.jsonl",
+        ROOT / "datasets/codex_sol_stem_bulk_v4/sft_dual_verified.jsonl",
         ROOT / "datasets/codex_astra_stem_bulk_v1/sft_dual_verified.jsonl",
         ROOT / "datasets/sft_ganesh_stem_dual_v1/train.jsonl",
     ]
+    target_cells = ("cot_quant", "cot_mcq", "tir_quant", "tir_qual_notool", "tir_abstain_id", "cot_abstain_id", "tir_error_fix")
     for src in sources:
         if not src.is_file():
             continue
@@ -70,15 +76,21 @@ def build_stratified_dpo_pool(out_jsonl: Path, *, per_cell: int = 80, seed: int 
             lines = [ln for ln in fh if ln.strip()]
         rng.shuffle(lines)
         for ln in lines:
-            if all(len(buckets[k]) >= per_cell for k in ("cot_quant", "cot_mcq", "tir_quant", "tir_qual_notool", "tir_abstain_id", "cot_abstain_id")):
+            if all(len(buckets[k]) >= per_cell for k in target_cells):
                 break
             try:
                 obj = json.loads(ln)
             except json.JSONDecodeError:
                 continue
-            if obj.get("category") == "identity_anchor":
+            cat_s = str(obj.get("category") or "")
+            if cat_s == "identity_anchor":
                 continue
             msgs = obj.get("messages") or []
+            if len(msgs) == 7 and cat_s == "tir_2turn_error_recovery":
+                if len(buckets["tir_error_fix"]) < per_cell:
+                    obj["contract_cell"] = "tir_error_fix"
+                    buckets["tir_error_fix"].append(obj)
+                continue
             if not msgs:
                 continue
             u0 = str(next((m.get("content", "") for m in msgs if m.get("role") == "user"), ""))
@@ -206,29 +218,47 @@ def main() -> int:
     ap.add_argument("--final-out", type=Path, default=ROOT / "checkpoints/ganesh-stem-360m-comp-v2")
     ap.add_argument("--dpo-data-dir", type=Path, default=ROOT / "datasets/dpo_ganesh_stem_comp_v2")
     ap.add_argument("--dpo-work-dir", type=Path, default=ROOT / "runs/dpo_comp_v2_work")
+    ap.add_argument("--summary-json", type=Path, default=ROOT / "runs/comp_v2_canary_gate.json")
     ap.add_argument("--device", default="mps")
     ap.add_argument("--dpo-steps", type=int, default=18)
+    ap.add_argument("--reuse-existing-dpo", action="store_true")
     args = ap.parse_args()
+    logging.basicConfig(level=logging.INFO, format="[dpo] %(message)s")
 
-    print("[1/4] Running pre-DPO 5-canary audit on SFT checkpoint...", flush=True)
-    sft_canary = run_fast_canary_gate(args.sft_checkpoint, device=args.device)
-    print("SFT_CANARY:", json.dumps(sft_canary, indent=2), flush=True)
+    args.dpo_data_dir.mkdir(parents=True, exist_ok=True)
+    sft_canary_path = args.dpo_data_dir / "sft_canary.json"
+    if args.reuse_existing_dpo and sft_canary_path.is_file():
+        sft_canary = json.loads(sft_canary_path.read_text(encoding="utf-8"))
+        print("[1/4] Reusing cached pre-DPO 5-canary audit:", json.dumps(sft_canary, indent=2), flush=True)
+    else:
+        print("[1/4] Running pre-DPO 5-canary audit on SFT checkpoint...", flush=True)
+        sft_canary = run_fast_canary_gate(args.sft_checkpoint, device=args.device)
+        sft_canary_path.write_text(json.dumps(sft_canary, indent=2) + "\n", encoding="utf-8")
+        print("SFT_CANARY:", json.dumps(sft_canary, indent=2), flush=True)
 
-    print("[2/4] Building stratified 6-cell on-policy RSO-DPO preference dataset...", flush=True)
-    pool_jsonl = args.dpo_data_dir / "stratified_pool.jsonl"
-    pool_counts = build_stratified_dpo_pool(pool_jsonl, per_cell=48)
-    print("STRATIFIED_POOL:", pool_counts, flush=True)
-    dpo_stats = collect_onpolicy_stem_dpo(
-        args.sft_checkpoint,
-        pool_jsonl,
-        args.dpo_data_dir,
-        num_candidates=sum(pool_counts.values()),
-        k_samples=1,
-        device_str=args.device,
-    )
-    print("DPO_PAIRS:", dpo_stats, flush=True)
+    if args.reuse_existing_dpo and (args.dpo_data_dir / "train.jsonl").is_file() and (args.dpo_data_dir / "val.jsonl").is_file():
+        n_tr = sum(1 for _ in (args.dpo_data_dir / "train.jsonl").open("r", encoding="utf-8"))
+        n_va = sum(1 for _ in (args.dpo_data_dir / "val.jsonl").open("r", encoding="utf-8"))
+        print(f"[2/4] Reusing existing zero-overlap DPO dataset (train={n_tr}, val={n_va})...", flush=True)
+    else:
+        print("[2/4] Building stratified 6-cell on-policy RSO-DPO preference dataset...", flush=True)
+        pool_jsonl = args.dpo_data_dir / "stratified_pool.jsonl"
+        pool_counts = build_stratified_dpo_pool(pool_jsonl, per_cell=48)
+        print("STRATIFIED_POOL:", pool_counts, flush=True)
+        dpo_stats = collect_onpolicy_stem_dpo(
+            args.sft_checkpoint,
+            pool_jsonl,
+            args.dpo_data_dir,
+            num_candidates=sum(pool_counts.values()),
+            k_samples=1,
+            device_str=args.device,
+        )
+        print("DPO_PAIRS:", dpo_stats, flush=True)
+    gc.collect()
+    if args.device == "mps":
+        torch.mps.empty_cache()
 
-    print("[3/4] Running SFT-Anchored DPO (anchor_weight=0.30, lr=3e-6)...", flush=True)
+    print("[3/4] Running SFT-Anchored DPO (anchor_weight=0.30, lr=3e-6, grad_ckpt=True)...", flush=True)
     if args.dpo_work_dir.exists():
         shutil.rmtree(args.dpo_work_dir)
     dpo_res = run_dpo_training(
@@ -238,18 +268,21 @@ def main() -> int:
             init_from=str(args.sft_checkpoint),
             device=args.device,
             dtype="bf16",
-            seq_len=2048,
-            batch_size=2,
-            grad_accum_steps=8,
+            seq_len=1536,
+            batch_size=1,
+            grad_accum_steps=16,
+            gradient_checkpointing=True,
             max_steps=args.dpo_steps,
-            learning_rate=3.0e-6,
+            learning_rate=2.5e-6,
             warmup_steps=4,
             beta=0.10,
-            anchor_weight=0.30,
+            anchor_weight=0.35,
             eval_every=6,
-            eval_batches=6,
+            eval_batches=12,
             save_every=args.dpo_steps,
             rolling_keep=1,
+            telemetry_file=str(args.dpo_work_dir.parent / f"{args.dpo_work_dir.name}_telemetry.json"),
+            telemetry_every=1,
         )
     )
     dpo_ckpt = Path(dpo_res["checkpoint"])
@@ -267,9 +300,10 @@ def main() -> int:
     )
     winner = dpo_ckpt if dpo_ok else args.sft_checkpoint
     args.final_out.mkdir(parents=True, exist_ok=True)
-    for fn in ("model.safetensors", "config.json", "metadata.json"):
-        if (winner / fn).is_file():
-            shutil.copy2(winner / fn, args.final_out / fn)
+    win_m = GaneshLM.from_pretrained(winner, device="cpu", dtype=torch.bfloat16)
+    win_meta = json.loads((winner / "metadata.json").read_text(encoding="utf-8")) if (winner / "metadata.json").is_file() else {}
+    win_m.save_pretrained(args.final_out, metadata=win_meta)
+    del win_m
     shutil.rmtree(args.dpo_work_dir, ignore_errors=True)
 
     summary = {
@@ -278,8 +312,8 @@ def main() -> int:
         "sft_canary": sft_canary,
         "dpo_canary": dpo_canary,
     }
-    (ROOT / "runs/comp_v2_canary_gate.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-    print("COMP_V2_CANARY_GATE_COMPLETE:", json.dumps(summary, indent=2), flush=True)
+    args.summary_json.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    print("STEM_CANARY_GATE_COMPLETE:", json.dumps(summary, indent=2), flush=True)
     return 0
 
 

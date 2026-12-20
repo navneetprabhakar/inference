@@ -134,6 +134,7 @@ class GaneshTokenizer:
                 append(self.encode_ordinary(str(msg["content"]).strip()), False)
                 append(sp["<|eos|>"], False)
             elif role == "assistant":
+                sup_turn = bool(msg.get("supervised", True))
                 append(sp["<|assistant|>"], False)
                 thought = msg.get("thought")
                 has_thought = bool(thought and str(thought).strip())
@@ -141,8 +142,8 @@ class GaneshTokenizer:
                     clean_th = str(thought).strip()
                     if clean_th.endswith("Final:"):
                         clean_th = clean_th[: -len("Final:")].strip()
-                    append(sp["<|thought|>"], True)
-                    append(self.encode_ordinary(clean_th), True)
+                    append(sp["<|thought|>"], sup_turn)
+                    append(self.encode_ordinary(clean_th), sup_turn)
                 if "tool_call" in msg and msg["tool_call"] is not None:
                     call_obj = msg["tool_call"]
                     payload = json.dumps(
@@ -151,16 +152,16 @@ class GaneshTokenizer:
                         separators=(",", ":"),
                         sort_keys=True,
                     )
-                    append(sp["<|tool_call|>"], True)
-                    append(self.encode_ordinary(payload), True)
-                    append(sp["<|eos|>"], True)
+                    append(sp["<|tool_call|>"], sup_turn)
+                    append(self.encode_ordinary(payload), sup_turn)
+                    append(sp["<|eos|>"], sup_turn)
                 else:
                     content = str(msg.get("content", "")).strip()
                     if has_thought:
-                        append(self.encode_ordinary(f"\nFinal: {content}" if content else "\nFinal:"), True)
+                        append(self.encode_ordinary(f"\nFinal: {content}" if content else "\nFinal:"), sup_turn)
                     elif content:
-                        append(self.encode_ordinary(content), True)
-                    append(sp["<|eos|>"], True)
+                        append(self.encode_ordinary(content), sup_turn)
+                    append(sp["<|eos|>"], sup_turn)
             elif role == "tool":
                 raw_res = msg.get("content", "")
                 res_str = (

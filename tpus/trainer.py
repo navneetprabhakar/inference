@@ -41,7 +41,32 @@ def normalize_totals(totals, distributed):
     return total / count, jax.tree.map(lambda g: g / count, grads)
 
 
-def make_step(loss, optimizer, *, mesh=None):
+def parse_layer_indices(raw: str | None) -> tuple[int, ...] | None:
+    if raw is None or not raw.strip():
+        return None
+    parts = [p.strip() for p in raw.split(",") if p.strip()]
+    if not parts:
+        raise ValueError("--train-only-layers must list at least one layer index")
+    indices = tuple(sorted({int(p) for p in parts}))
+    if indices[0] < 0:
+        raise ValueError("--train-only-layers indices must be non-negative")
+    return indices
+
+
+def build_trainable_mask(param_keys, active_layers: tuple[int, ...] | None) -> dict[str, bool] | None:
+    if active_layers is None:
+        return None
+    active = set(active_layers)
+    mask = {
+        k: (int(k.split(".", 2)[1]) in active if k.startswith("layers.") else False)
+        for k in param_keys
+    }
+    if not any(mask.values()):
+        raise ValueError("build_trainable_mask matched zero parameter tensors")
+    return mask
+
+
+def make_step(loss, optimizer, *, mesh=None, trainable_mask=None):
     """Replicate weights, partition accumulation batches and reduce before clipping."""
     def update(params, state, batches):
         def accumulate(carry, batch):
@@ -52,7 +77,11 @@ def make_step(loss, optimizer, *, mesh=None):
         initial = (jnp.float32(0), jnp.int32(0), jax.tree.map(jnp.zeros_like, params))
         totals, _ = jax.lax.scan(accumulate, initial, batches)
         value, grads = normalize_totals(totals, mesh is not None)
+        if trainable_mask is not None:
+            grads = jax.tree.map(lambda g, m: g if m else jnp.zeros_like(g), grads, trainable_mask)
         updates, state = optimizer.update(grads, state, params)
+        if trainable_mask is not None:
+            updates = jax.tree.map(lambda u, m: u if m else jnp.zeros_like(u), updates, trainable_mask)
         return optax.apply_updates(params, updates), state, value, optax.global_norm(grads)
 
     if mesh is not None:
@@ -106,7 +135,15 @@ def parse_args(argv=None):
     parser.add_argument("--save-every", type=int, default=150)
     parser.add_argument("--eval-every", type=int, default=300)
     parser.add_argument("--eval-batches", type=int, default=16)
+    parser.add_argument("--window-offset", type=int, default=0, help="Skip consumed permutation windows for zero-replay hot-pivot")
+    parser.add_argument("--train-only-layers", help="Optional comma-separated block indices to update (freezes all other weights)")
     args = parser.parse_args(argv)
+    if args.window_offset < 0 or (args.window_offset and args.mode != "pretrain"):
+        parser.error("--window-offset must be >= 0 and is only supported with --mode pretrain")
+    try:
+        parse_layer_indices(args.train_only_layers)
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.snapshot_uri and (not args.attempt or not args.snapshot_uri.startswith("gs://")):
         parser.error("Remote snapshots require a GCS path and attempt ID")
     if args.train and not args.output_dir:
@@ -141,6 +178,9 @@ def main(argv=None):
     a = parse_args(argv)
     source = a.resume or a.init_from
     cfg = checkpoint.inspect_model(source)
+    active_layers = parse_layer_indices(a.train_only_layers)
+    if active_layers is not None and active_layers[-1] >= cfg.n_layer:
+        raise ValueError(f"--train-only-layers index {active_layers[-1]} >= n_layer ({cfg.n_layer})")
     if a.seq_len > cfg.max_seq_len or a.seq_len % 128:
         raise ValueError("Invalid TPU context length")
     manifest = a.data_dir / "manifest.json"
@@ -156,11 +196,13 @@ def main(argv=None):
                                else "validation"), a.seq_len)
     span = a.batch_size * a.accum
     index = (train.permutation(a.seed, a.steps * span, allow_epochs=a.allow_sft_epochs)
-             if a.mode == "sft" else train.permutation(a.seed, a.steps * span))
+             if a.mode == "sft" else train.permutation(a.seed, a.window_offset + a.steps * span))
     if len(val) < a.batch_size:
         raise ValueError("Insufficient validation data")
     spec = {k: getattr(a, k) for k in ("steps", "seq_len", "batch_size", "accum",
                                        "seed", "lr", "warmup", "decay")}
+    if a.window_offset:
+        spec["window_offset"] = a.window_offset
     if a.mode != "pretrain":
         spec["mode"] = a.mode
     if a.schedule != "wsd":
@@ -169,6 +211,8 @@ def main(argv=None):
         spec["allow_sft_epochs"] = True
     if a.weight_decay != 0.1:
         spec["weight_decay"] = a.weight_decay
+    if active_layers is not None:
+        spec["train_only_layers"] = list(active_layers)
     signature = shard_signature(a.data_dir, train.paths + val.paths)
     if manifest.exists():
         expected = m_obj.get("files", [])
@@ -196,7 +240,8 @@ def main(argv=None):
         checkpoint.inspect_optimizer(source, jax.eval_shape(opt.init, shapes), step)
 
     def step_batch(position):
-        batch = train.batch(index(i) for i in range(position * span, (position + 1) * span))
+        base_pos = a.window_offset + position * span
+        batch = train.batch(index(i) for i in range(base_pos, base_pos + span))
         if not np.any(batch["labels"] != -100):
             raise ValueError(f"Step {position} has no supervised targets")
         return batch
@@ -245,7 +290,8 @@ def main(argv=None):
     if mesh is not None:
         replicated = jax.sharding.NamedSharding(mesh, jax.sharding.PartitionSpec())
         params, state = jax.device_put((params, state), replicated)
-    update = make_step(loss, opt, mesh=mesh)
+    trainable_mask = build_trainable_mask(cfg.shapes().keys(), active_layers)
+    update = make_step(loss, opt, mesh=mesh, trainable_mask=trainable_mask)
     evaluate = make_eval_step(loss, mesh=mesh)
     eval_step_bs = n_dev * a.batch_size
     if len(val) < eval_step_bs:

@@ -27,7 +27,7 @@ def describe(run, kind):
     key = run["qr_id" if kind == QUEUE else "vm_name"]
     result = api.run_cmd(["gcloud", "compute", "tpus", kind, "describe", key,
                           "--project=" + run["project"], "--zone=" + run["zone"],
-                          "--format=json"], timeout=25, check=False)
+                          "--format=json"], timeout=60, check=False)
     if result.returncode:
         if "NOT_FOUND:" in result.stderr and key in result.stderr:
             return None
@@ -116,7 +116,7 @@ def preflight(uri, phases):
 
 def attempt_status(base, run):
     uri = f"{base}/attempts/{run['vm_name']}/status.json"
-    raw = worker.storage("cat", uri, optional=True, timeout=45)
+    raw = worker.storage("cat", uri, optional=True, timeout=60)
     if raw is None:
         return {}
     status = json.loads(raw)
@@ -196,7 +196,7 @@ def monitor(ledger, path, run, base, interval, *, resumed_open=False):
                     run["billable_started_at"] = now
                 run["last_error"] = str(exc)[-500:]
                 errors += 1
-                max_err = 8 if run.get("last_state") == "READY" else 3
+                max_err = 24 if run.get("last_state") == "READY" else 4
                 if errors >= max_err:
                     raise TPUSafetyError("Repeated API or telemetry errors") from exc
             time.sleep(max(0., min(interval, remaining - (time.time() - now))))
@@ -290,7 +290,7 @@ def _watch(args, project, uri, path, candidates, phases, download):
                 run["error"] = error[-500:]
                 unsupported = queued and "Queueing is not supported" in error
                 rejected = unsupported or any(msg in error.lower() for msg in
-                    ("quota limit", "insufficient capacity", "no more capacity"))
+                    ("quota limit", "insufficient capacity", "no more capacity", "does not have permission to submit requests"))
                 if not rejected:
                     run["outcome"] = "ERROR"
                     api.save_ledger(path, ledger)

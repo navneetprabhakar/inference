@@ -62,7 +62,7 @@ def solve_stem_case(
     *,
     enable_tools: bool = True,
     max_tool_turns: int = 3,
-    max_new_tokens: int = 384,
+    max_new_tokens: int = 512,
 ) -> dict[str, Any]:
     tools = [PYTHON_STEM_TOOL] if enable_tools else None
     sys_prompt = STEM_SYS_PROMPT if enable_tools else STEM_COT_SYS_PROMPT
@@ -353,7 +353,7 @@ def _run_single_mode(
     g_by_kind: dict[str, list[int]] = defaultdict(list)
     gate_traces = []
     for idx, c in enumerate(gate):
-        q_txt = c["q"] + "\nPut your final answer in \\boxed{}." if c["kind"] == "quant_stem" else c["q"]
+        q_txt = c["q"]
         out = solve_stem_case(model, tok, q_txt, enable_tools=enable_tools)
         ok = grade_precision_gate_item(c, out)
         g_by_kind[c["kind"]].append(int(ok))
@@ -398,6 +398,85 @@ def evaluate_ganesh_stem(
         report["suites"] = report["tools_off_cot"]
     report["elapsed_sec"] = round(time.time() - t0, 1)
     return report
+
+
+def verify_cot_non_regression(
+    candidate_dual: dict[str, Any],
+    baseline_dual: dict[str, Any],
+    *,
+    candidate_indian_exams: dict[str, Any] | None = None,
+    baseline_indian_exams: dict[str, Any] | None = None,
+    tol: float = 1e-6,
+) -> dict[str, Any]:
+    """Hard gate enforcing `candidate Tools-Off (CoT) >= baseline Tools-Off (CoT)` across EVERY STEM & Indian exam suite."""
+    cand_cot = candidate_dual["tools_off_cot"]
+    base_cot = baseline_dual["tools_off_cot"]
+    checks: dict[str, dict[str, float | bool]] = {}
+    regressions: list[str] = []
+
+    for suite in ("math500", "gsm8k", "mmlu_stem_19", "precision_gate_40"):
+        c_val = float(cand_cot[suite]["accuracy"])
+        b_val = float(base_cot[suite]["accuracy"])
+        ok = c_val + tol >= b_val
+        checks[f"cot_{suite}"] = {"candidate": c_val, "baseline": b_val, "delta": round(c_val - b_val, 4), "ok": ok}
+        if not ok:
+            regressions.append(f"cot_{suite}: {c_val} < {b_val}")
+
+    if candidate_indian_exams is not None and baseline_indian_exams is not None:
+        c_ex = candidate_indian_exams["modes"]["cot"]
+        b_ex = baseline_indian_exams["modes"]["cot"]
+        for exam_k, score_k in (
+            ("jeebench", "attempt_all_net_360"),
+            ("neet", "attempt_all_net_720"),
+        ):
+            if exam_k in c_ex and exam_k in b_ex:
+                c_acc = round(100.0 * float(c_ex[exam_k]["accuracy"]), 2)
+                b_acc = round(100.0 * float(b_ex[exam_k]["accuracy"]), 2)
+                ok_acc = c_acc + tol >= b_acc
+                checks[f"cot_{exam_k}_acc"] = {"candidate": c_acc, "baseline": b_acc, "delta": round(c_acc - b_acc, 4), "ok": ok_acc}
+                if not ok_acc:
+                    regressions.append(f"cot_{exam_k}_acc: {c_acc} < {b_acc}")
+
+                c_net = float(c_ex[exam_k]["official_exam_scoring"][score_k])
+                b_net = float(b_ex[exam_k]["official_exam_scoring"][score_k])
+                ok_net = c_net + tol >= b_net
+                checks[f"cot_{exam_k}_{score_k}"] = {"candidate": c_net, "baseline": b_net, "delta": round(c_net - b_net, 4), "ok": ok_net}
+                if not ok_net:
+                    regressions.append(f"cot_{exam_k}_{score_k}: {c_net} < {b_net}")
+
+    return {"passed": len(regressions) == 0, "regressions": regressions, "checks": checks}
+
+
+def blend_checkpoints_bf16(
+    ckpt_candidate: str | Path,
+    ckpt_anchor: str | Path,
+    alpha_candidate: float,
+    out_dir: str | Path,
+) -> Path:
+    """`$0.00` local WiSE-FT weight-space interpolation (`alpha * candidate + (1 - alpha) * anchor`) preserving exact architecture."""
+    from safetensors.torch import load_file, save_file
+    import shutil
+
+    assert 0.0 <= alpha_candidate <= 1.0
+    c_dir, a_dir, dst = Path(ckpt_candidate), Path(ckpt_anchor), Path(out_dir)
+    dst.mkdir(parents=True, exist_ok=True)
+    sd_c = load_file(str(c_dir / "model.safetensors"))
+    sd_a = load_file(str(a_dir / "model.safetensors"))
+    if set(sd_c.keys()) != set(sd_a.keys()):
+        raise ValueError("Checkpoint key mismatch during WiSE-FT blend")
+    blended = {}
+    w_c = float(alpha_candidate)
+    w_a = 1.0 - w_c
+    for k, v_c in sd_c.items():
+        v_a = sd_a[k]
+        if v_c.shape != v_a.shape:
+            raise ValueError(f"Shape mismatch on {k}: {v_c.shape} vs {v_a.shape}")
+        blended[k] = (v_c.float() * w_c + v_a.float() * w_a).to(torch.bfloat16).contiguous()
+    save_file(blended, str(dst / "model.safetensors"))
+    shutil.copy2(c_dir / "config.json", dst / "config.json")
+    meta = {"source_candidate": str(c_dir), "source_anchor": str(a_dir), "alpha_candidate": w_c, "export_dtype": "bfloat16"}
+    (dst / "metadata.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    return dst
 
 
 def self_test() -> int:

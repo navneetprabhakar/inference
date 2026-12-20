@@ -74,9 +74,10 @@ def make_contrastive_fallback_rejected(
     has_tools: bool = True,
 ) -> dict[str, Any]:
     """Deterministic hard-negative STEM turn used only when all on-policy rollouts succeed, preserving Tools-Off vs Tools-On separation."""
+    is_abstain = ("missing_var" in cat) or ("abstain" in cat)
     if not has_tools:
         # Tools-Off CoT mode: NEVER emit a tool_call (rejected must violate CoT accuracy or format)
-        if "missing_var" in cat:
+        if is_abstain:
             return {
                 "role": "assistant",
                 "thought": "Assume missing value arbitrarily as 10 instead of asking.",
@@ -105,7 +106,7 @@ def make_contrastive_fallback_rejected(
             "thought": "Skip Python verification and estimate mentally.",
             "content": f"Estimating mentally without running Python, the value is approximately \\boxed{{{guess}}}.",
         }
-    if "missing_var" in cat:
+    if is_abstain:
         # Tools-On missing variable: contrast against hallucinating an arbitrary mass/resistance in Python
         return {
             "role": "assistant",
@@ -159,12 +160,50 @@ def collect_onpolicy_stem_dpo(
         tools = row.get("tools")
         has_tools = bool(tools)
         cat = str(row.get("contract_cell") or row.get("category", "stem"))
+        is_abstain = ("missing_var" in cat) or ("abstain" in cat) or ("missing_var" in str(row.get("category", "")))
+        if len(msgs) == 7 and msgs[3].get("role") == "tool" and msgs[4].get("role") == "assistant" and msgs[4].get("tool_call"):
+            # 2-turn Python ERROR -> Fixed Python supervision pair!
+            prompt_err = msgs[:4]
+            gold_fix = msgs[4]
+            gold_out = str(msgs[5].get("content") or "")
+            cand_fix = sample_assistant_turn(model, tok, prompt_err, tools, device, max_new_tokens=320, temperature=0.75)
+            rej_fix: dict[str, Any] | None = None
+            is_live_fix = False
+            tc_f = cand_fix.get("tool_call")
+            if not isinstance(tc_f, dict) or tc_f.get("name") != "python_stem_exec":
+                rej_fix = cand_fix
+                is_live_fix = True
+            else:
+                res_f = execute_python_stem(str((tc_f.get("arguments") or {}).get("code", "")), timeout_sec=0.8, use_subproc=False)
+                if (not res_f["ok"]) or (not res_f["output"].strip()) or (gold_out and not verify_stem_answer(res_f["output"], gold_out)):
+                    rej_fix = cand_fix
+                    is_live_fix = True
+            if rej_fix is None or rej_fix == gold_fix:
+                rej_fix = {
+                    "role": "assistant",
+                    "thought": "Stop debugging and guess an approximate answer.",
+                    "content": "Since the script hit an error, estimating directly gives \\boxed{0}.",
+                }
+            dpo_fix = {
+                "category": "tir_error_fix",
+                "tools": tools,
+                "prompt_messages": prompt_err,
+                "chosen": gold_fix,
+                "rejected": rej_fix,
+            }
+            if audit_dpo_row(dpo_fix, tok, max_seq_len=seq_len)[0]:
+                pairs.append(dpo_fix)
+                if is_live_fix:
+                    live_rejects += 1
+                else:
+                    hard_fallback_rejects += 1
+            continue
         if len(msgs) < 3 or msgs[2].get("role") != "assistant":
             continue
         prompt1 = msgs[:2]
         gold_turn1 = msgs[2]
         gold_final_txt = msgs[-1].get("content", "") if msgs[-1].get("role") == "assistant" else ""
-        gold_box = extract_last_boxed(gold_final_txt) or gold_final_txt
+        gold_box = "" if is_abstain else (extract_last_boxed(gold_final_txt) or gold_final_txt)
 
         found_rejected: dict[str, Any] | None = None
         for s_i in range(k_samples):
@@ -194,8 +233,13 @@ def collect_onpolicy_stem_dpo(
                     found_rejected = cand_t1
                     break
                 c_txt = str(cand_t1.get("content", ""))
-                if "missing_var" in cat:
-                    if "?" not in c_txt:
+                if is_abstain:
+                    c_low = c_txt.lower()
+                    valid_abstain = (
+                        extract_last_boxed(c_txt) is None
+                        and ("?" in c_txt or "missing" in c_low or "need" in c_low or "provide" in c_low or "specify" in c_low or "given" in c_low)
+                    )
+                    if not valid_abstain:
                         found_rejected = cand_t1
                         break
                 elif gold_box and not verify_stem_answer(c_txt, gold_box):
