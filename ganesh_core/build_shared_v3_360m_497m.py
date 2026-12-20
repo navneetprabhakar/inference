@@ -312,9 +312,15 @@ def build_stage1c_2b_pure_cooldown(
     res_math_code = _AppendReservoir(tmp_dir / "slice_b_math_code.u16", tok.bos_id, tok.eos_id)
     res_logic_gen = _AppendReservoir(tmp_dir / "slice_c_logic_gen.u16", tok.bos_id, tok.eos_id)
 
-    target_a = 910_000_000   # 45% pure textbooks + structured science/exam mastery
-    target_b = 610_000_000   # 30% stepwise math proofs + clean code debugging
-    target_c_new = 255_000_000  # + 255M clean Wikipedia/OpenStax base_v3_stem_1p5b = 25% (510M) general anchor!
+    if res_textbook_sci.tokens >= 902_000_000 and res_math_code.tokens >= 602_000_000 and res_logic_gen.tokens >= 200_000_000:
+        print(
+            f"[Stage-1C 2.0B] Fast-resuming cached slices: A={res_textbook_sci.tokens:,}, "
+            f"B={res_math_code.tokens:,}, C={res_logic_gen.tokens:,}",
+            flush=True,
+        )
+        target_a = res_textbook_sci.tokens
+        target_b = res_math_code.tokens
+        target_c_new = res_logic_gen.tokens
 
     seen: set[bytes] = set()
     src_toks: Counter[str] = Counter()
@@ -341,10 +347,15 @@ def build_stage1c_2b_pure_cooldown(
         src_toks[src] += added
         return added
 
+    if "target_a" not in locals():
+        target_a = 910_000_000
+        target_b = 610_000_000
+        target_c_new = 255_000_000
+
     # ---------------- SLICE A (`910M`): OpenStax + NCERT + Codex 117-ch + ExamBench (`response` ONLY) + Science ----------------
     print("[Stage-1C Slice A] Packing OpenStax CNXML, NCERT 6-12, Codex 117-ch notes & R1-NCERT...", flush=True)
     openstax_root = ROOT / "raw_data/openstax"
-    if openstax_root.is_dir():
+    if openstax_root.is_dir() and res_textbook_sci.tokens < target_a:
         for cnxml in sorted(openstax_root.rglob("index.cnxml")):
             if res_textbook_sci.tokens >= target_a:
                 break
@@ -366,7 +377,7 @@ def build_stage1c_2b_pure_cooldown(
         "codex_sol_stem_bulk_v4",
     ):
         pt_notes = ROOT / "datasets" / dname / "pretrain_textbook_notes.jsonl"
-        if pt_notes.is_file():
+        if pt_notes.is_file() and res_textbook_sci.tokens < target_a:
             with pt_notes.open("r", encoding="utf-8") as fh:
                 for ln in fh:
                     if ln.strip():
@@ -375,7 +386,7 @@ def build_stage1c_2b_pure_cooldown(
                         _add(res_textbook_sci, target_a, "codex_117ch_textbook_notes", body)
 
     for p in by_repo.get("vibhuiitj/NCERT_Science_6_12_Textbooks", []) + by_repo.get("KadamParth/Ncert_dataset", []):
-        if p.is_file() and p.suffix == ".parquet":
+        if res_textbook_sci.tokens < target_a and p.is_file() and p.suffix == ".parquet":
             for r in pq.read_table(p).to_pylist():
                 body = " ".join(str(v) for v in r.values() if v).strip()
                 _add(res_textbook_sci, target_a, "ncert_textbooks", body)
@@ -393,6 +404,8 @@ def build_stage1c_2b_pure_cooldown(
 
     # Kaggle `cdeotte/60k-data-with-context-v2` (Wikipedia-grounded science MCQs)
     for csv_p in sorted((KAGGLE_ROOT / "stem_exams/cdeotte__60k-data-with-context-v2").glob("*.csv")):
+        if res_textbook_sci.tokens >= target_a:
+            break
         with csv_p.open("r", encoding="utf-8", errors="ignore") as fh:
             for r in csv.DictReader(fh):
                 ctx = _clean(r.get("context"))
@@ -472,7 +485,7 @@ def build_stage1c_2b_pure_cooldown(
         ("stem_exams/alejopaullier__aimo-external-dataset/external_df.csv", ("problem", "solution"), "kaggle_aimo_external"),
     ):
         cp = KAGGLE_ROOT / csv_rel
-        if cp.is_file():
+        if cp.is_file() and res_math_code.tokens < target_b:
             with cp.open("r", encoding="utf-8", errors="ignore") as fh:
                 for r in csv.DictReader(fh):
                     pr, sl = _clean(r.get(cols[0])), _clean(r.get(cols[1]))
@@ -480,7 +493,7 @@ def build_stage1c_2b_pure_cooldown(
                         _add(res_math_code, target_b, tag, f"Problem: {pr}\n\nSolution:\n{sl}")
 
     py_csv = KAGGLE_ROOT / "general_intelligence/igormerlinicomposer__pydebug-gold-150k-coding-fine-tuning-and-dpo-set/python_expert_debug_150k.csv"
-    if py_csv.is_file():
+    if py_csv.is_file() and res_math_code.tokens < target_b:
         with py_csv.open("r", encoding="utf-8", errors="ignore") as fh:
             for r in csv.DictReader(fh):
                 ins, ctx, rsp = _clean(r.get("Instruction")), _clean(r.get("Context")), _clean(r.get("Response"))
@@ -608,7 +621,7 @@ def build_stage1c_2b_pure_cooldown(
         (res_math_code.path, 0, use_b),
         (res_logic_gen.path, 0, use_c_new),
     ]
-    anchor_shards = sorted((ROOT / "datasets/base_v3_stem_1p5b/train").glob("shard_*.u16"))
+    anchor_shards = sorted((ROOT / "datasets/base_v3_stem_1p5b/train").glob("*.u16"))
     rem_anc = need_anchor
     for sh in anchor_shards:
         take = min(sh.stat().st_size // 2, rem_anc)
@@ -866,6 +879,8 @@ def build_shared_stem_sft_v3(
 
     # 3. Kaggle 60k Science MCQs (4-option A-D subset) + OpenSciReasoning (`mmlu_and_science`, 0% tool over-call!)
     for csv_p in sorted((KAGGLE_ROOT / "stem_exams/cdeotte__60k-data-with-context-v2").glob("*.csv")):
+        if res_textbook_sci.tokens >= target_a:
+            break
         with csv_p.open("r", encoding="utf-8", errors="ignore") as fh:
             for r in csv.DictReader(fh):
                 ans_l = _clean(r.get("answer"))
@@ -1121,7 +1136,7 @@ def build_instruct_360m_sft_v4(tok: GaneshTokenizer, banlist: set[int]) -> dict[
                             kaggle_extra.append(row)
 
     py_csv = KAGGLE_ROOT / "general_intelligence/igormerlinicomposer__pydebug-gold-150k-coding-fine-tuning-and-dpo-set/python_expert_debug_150k.csv"
-    if py_csv.is_file():
+    if py_csv.is_file() and res_math_code.tokens < target_b:
         with py_csv.open("r", encoding="utf-8", errors="ignore") as fh:
             for r in csv.DictReader(fh):
                 if len(kaggle_extra) >= 9_000:
