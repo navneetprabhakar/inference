@@ -493,7 +493,7 @@ def build_stage1c_2b_pure_cooldown(
                         _add(res_math_code, target_b, tag, f"Problem: {pr}\n\nSolution:\n{sl}")
 
     py_csv = KAGGLE_ROOT / "general_intelligence/igormerlinicomposer__pydebug-gold-150k-coding-fine-tuning-and-dpo-set/python_expert_debug_150k.csv"
-    if py_csv.is_file() and res_math_code.tokens < target_b:
+    if py_csv.is_file():
         with py_csv.open("r", encoding="utf-8", errors="ignore") as fh:
             for r in csv.DictReader(fh):
                 ins, ctx, rsp = _clean(r.get("Instruction")), _clean(r.get("Context")), _clean(r.get("Response"))
@@ -879,8 +879,6 @@ def build_shared_stem_sft_v3(
 
     # 3. Kaggle 60k Science MCQs (4-option A-D subset) + OpenSciReasoning (`mmlu_and_science`, 0% tool over-call!)
     for csv_p in sorted((KAGGLE_ROOT / "stem_exams/cdeotte__60k-data-with-context-v2").glob("*.csv")):
-        if res_textbook_sci.tokens >= target_a:
-            break
         with csv_p.open("r", encoding="utf-8", errors="ignore") as fh:
             for r in csv.DictReader(fh):
                 ans_l = _clean(r.get("answer"))
@@ -1136,7 +1134,7 @@ def build_instruct_360m_sft_v4(tok: GaneshTokenizer, banlist: set[int]) -> dict[
                             kaggle_extra.append(row)
 
     py_csv = KAGGLE_ROOT / "general_intelligence/igormerlinicomposer__pydebug-gold-150k-coding-fine-tuning-and-dpo-set/python_expert_debug_150k.csv"
-    if py_csv.is_file() and res_math_code.tokens < target_b:
+    if py_csv.is_file():
         with py_csv.open("r", encoding="utf-8", errors="ignore") as fh:
             for r in csv.DictReader(fh):
                 if len(kaggle_extra) >= 9_000:

@@ -1,0 +1,724 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>OP: GANESH // TACTICAL NEURAL COMMAND HUD</title>
+<style>
+  :root {
+    --bg: #030806;
+    --panel: rgba(6, 18, 13, 0.88);
+    --panel-hi: rgba(10, 28, 20, 0.94);
+    --grid: rgba(0, 255, 156, 0.07);
+    --green: #00ff9c;
+    --green-dim: #0a7a4e;
+    --cyan: #00e5ff;
+    --amber: #ffb000;
+    --red: #ff3355;
+    --purple: #b388ff;
+    --text: #d7fff0;
+    --muted: #6ea893;
+    --border: rgba(0, 255, 156, 0.28);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background-color: var(--bg);
+    background-image:
+      linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px),
+      radial-gradient(circle at 50% 15%, rgba(0, 255, 156, 0.09), transparent 65%);
+    background-size: 28px 28px, 28px 28px, 100% 100%;
+    color: var(--text);
+    font-family: "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+    font-size: 12.5px;
+    line-height: 1.45;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+  /* Subtle CRT scanline overlay */
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      rgba(0, 0, 0, 0.16) 0px,
+      rgba(0, 0, 0, 0.16) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+    pointer-events: none;
+    z-index: 999;
+  }
+  .wrap { max-width: 1520px; margin: 0 auto; padding: 14px 16px 32px; }
+
+  /* Tactical Top Command Bar */
+  .topbar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 12px; padding: 12px 16px;
+    background: linear-gradient(90deg, rgba(0,255,156,0.12), rgba(6,18,13,0.95) 45%, rgba(0,229,255,0.10));
+    border: 1px solid var(--green);
+    box-shadow: 0 0 22px rgba(0, 255, 156, 0.16), inset 0 0 18px rgba(0, 255, 156, 0.06);
+    position: relative;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .pulse-dot {
+    width: 11px; height: 11px; border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 12px var(--green), 0 0 24px var(--green);
+    animation: blink 1.3s infinite ease-in-out;
+  }
+  @keyframes blink { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(0.85); } }
+  .title-main {
+    font-size: 16px; font-weight: 800; letter-spacing: 1.8px; color: var(--green);
+    text-shadow: 0 0 10px rgba(0, 255, 156, 0.55);
+  }
+  .title-sub { font-size: 11px; color: var(--cyan); letter-spacing: 1.1px; }
+  .hud-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .chip {
+    padding: 4px 9px; border: 1px solid var(--border);
+    background: rgba(0, 20, 14, 0.85); font-size: 11px; letter-spacing: 0.8px;
+  }
+  .chip.amber { border-color: var(--amber); color: var(--amber); }
+  .chip.cyan { border-color: var(--cyan); color: var(--cyan); }
+  .chip.green { border-color: var(--green); color: var(--green); }
+  .btn {
+    cursor: pointer; padding: 5px 11px; font-family: inherit; font-size: 11px; font-weight: 700;
+    letter-spacing: 1px; color: var(--bg); background: var(--green); border: none;
+    box-shadow: 0 0 10px rgba(0,255,156,0.4); transition: all 0.15s;
+  }
+  .btn:hover { background: var(--cyan); box-shadow: 0 0 14px rgba(0,229,255,0.7); }
+  .btn.ghost { background: transparent; color: var(--green); border: 1px solid var(--green); box-shadow: none; }
+  .btn.ghost:hover { background: rgba(0,255,156,0.14); }
+
+  /* Gamified Campaign XP Ribbon */
+  .xp-ribbon {
+    margin-top: 12px; padding: 10px 16px;
+    background: var(--panel); border: 1px solid var(--border);
+    display: grid; grid-template-columns: 240px 1fr 270px; gap: 16px; align-items: center;
+  }
+  @media (max-width: 960px) { .xp-ribbon { grid-template-columns: 1fr; } }
+  .lvl-badge {
+    display: flex; align-items: center; gap: 10px;
+  }
+  .lvl-hex {
+    padding: 6px 10px; background: rgba(0,255,156,0.14); border: 1px solid var(--green);
+    color: var(--green); font-weight: 800; font-size: 14px; letter-spacing: 1px;
+    text-shadow: 0 0 8px rgba(0,255,156,0.5);
+  }
+  .xp-bar-outer {
+    height: 16px; background: rgba(0, 255, 156, 0.08); border: 1px solid var(--green-dim);
+    position: relative; overflow: hidden;
+  }
+  .xp-bar-fill {
+    height: 100%;
+    background: repeating-linear-gradient(
+      -45deg,
+      var(--green),
+      var(--green) 10px,
+      #00c978 10px,
+      #00c978 20px
+    );
+    box-shadow: 0 0 14px var(--green);
+    transition: width 0.6s ease;
+  }
+  .xp-bar-label {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font-size: 10.5px; font-weight: 800; color: #001a0f; mix-blend-mode: screen;
+    text-shadow: 0 0 4px #000;
+  }
+
+  /* Grid Layout */
+  .grid-top {
+    margin-top: 12px;
+    display: grid; grid-template-columns: 310px 1fr 1fr; gap: 12px;
+  }
+  .grid-mid {
+    margin-top: 12px;
+    display: grid; grid-template-columns: 1.35fr 1fr; gap: 12px;
+  }
+  .grid-bot {
+    margin-top: 12px;
+    display: grid; grid-template-columns: 1.15fr 1fr; gap: 12px;
+  }
+  @media (max-width: 1180px) {
+    .grid-top, .grid-mid, .grid-bot { grid-template-columns: 1fr; }
+  }
+
+  /* Tactical Panel with Corner Reticles */
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    padding: 13px 14px;
+    position: relative;
+  }
+  .panel::before, .panel::after {
+    content: ""; position: absolute; width: 10px; height: 10px; pointer-events: none;
+  }
+  .panel::before { top: -1px; left: -1px; border-top: 2px solid var(--green); border-left: 2px solid var(--green); }
+  .panel::after { bottom: -1px; right: -1px; border-bottom: 2px solid var(--green); border-right: 2px solid var(--green); }
+
+  .p-hdr {
+    display: flex; align-items: center; justify-content: space-between;
+    border-bottom: 1px solid rgba(0,255,156,0.18);
+    padding-bottom: 7px; margin-bottom: 10px;
+  }
+  .p-title {
+    font-size: 12px; font-weight: 800; letter-spacing: 1.4px; color: var(--green);
+    text-transform: uppercase;
+  }
+  .badge {
+    padding: 2px 7px; font-size: 10px; font-weight: 800; letter-spacing: 1px;
+    border: 1px solid currentColor;
+  }
+  .st-RUNNING, .st-READY, .st-ENGAGED { color: var(--green); background: rgba(0,255,156,0.12); }
+  .st-STAGING, .st-PROVISIONING, .st-BOOTSTRAPPING, .st-QUEUED { color: var(--amber); background: rgba(255,176,0,0.14); }
+  .st-COMPLETED { color: var(--cyan); background: rgba(0,229,255,0.14); }
+  .st-ERROR, .st-FAILED { color: var(--red); background: rgba(255,51,85,0.15); }
+
+  /* Pod KPI Grid */
+  .kpi-row {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0;
+  }
+  .kpi {
+    background: rgba(0, 14, 10, 0.8); border: 1px solid rgba(0,255,156,0.16);
+    padding: 7px 8px;
+  }
+  .kpi-lbl { font-size: 9.5px; color: var(--muted); letter-spacing: 0.8px; text-transform: uppercase; }
+  .kpi-val { font-size: 15px; font-weight: 800; color: var(--text); margin-top: 2px; }
+  .kpi-val.green { color: var(--green); }
+  .kpi-val.cyan { color: var(--cyan); }
+  .kpi-val.amber { color: var(--amber); }
+
+  .prog-wrap { margin: 8px 0; }
+  .prog-meta { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  .prog-track { height: 11px; background: rgba(255,255,255,0.05); border: 1px solid rgba(0,255,156,0.28); overflow: hidden; }
+  .prog-bar { height: 100%; background: linear-gradient(90deg, #007a4c, var(--green), var(--cyan)); box-shadow: 0 0 10px var(--green); transition: width 0.5s ease; }
+
+  /* Radar Scope */
+  .radar-box { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .radar-svg { width: 215px; height: 215px; }
+  .radar-sweep { transform-origin: 110px 110px; animation: sweep 3.6s linear infinite; }
+  @keyframes sweep { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+  /* Boss / Quest Bars */
+  .boss-list { display: flex; flex-direction: column; gap: 9px; }
+  .boss-item { background: rgba(0,16,11,0.75); border: 1px solid rgba(0,255,156,0.18); padding: 8px 10px; }
+  .boss-top { display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; margin-bottom: 4px; }
+  .boss-track { height: 8px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,176,0,0.35); }
+  .boss-fill { height: 100%; background: linear-gradient(90deg, var(--amber), var(--green)); }
+
+  /* Scorecard Table */
+  table.tac-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  table.tac-table th, table.tac-table td {
+    border: 1px solid rgba(0,255,156,0.18); padding: 6px 7px; text-align: center;
+  }
+  table.tac-table th { background: rgba(0,255,156,0.10); color: var(--green); font-size: 10.5px; letter-spacing: 0.7px; }
+  table.tac-table td:first-child, table.tac-table th:first-child { text-align: left; }
+  .hi-rec { color: var(--green); font-weight: 800; }
+  .hi-cyan { color: var(--cyan); font-weight: 800; }
+
+  /* Terminal Log */
+  .terminal {
+    background: #020604; border: 1px solid rgba(0,255,156,0.26);
+    height: 250px; overflow-y: auto; padding: 9px 11px;
+    font-size: 11px; color: #8affcf; line-height: 1.5;
+  }
+  .log-ln { white-space: pre-wrap; word-break: break-all; margin-bottom: 2px; }
+  .log-ln .ts { color: var(--muted); }
+  .log-ln .tag-a { color: var(--cyan); font-weight: 700; }
+  .log-ln .tag-b { color: var(--amber); font-weight: 700; }
+
+  .medals { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .medal {
+    padding: 3px 8px; font-size: 10px; font-weight: 700;
+    background: rgba(0,229,255,0.09); border: 1px solid rgba(0,229,255,0.4); color: var(--cyan);
+  }
+  canvas { width: 100%; display: block; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <!-- TOP COMMAND BAR -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="pulse-dot" id="uplinkDot"></div>
+      <div>
+        <div class="title-main">OPERATION: GANESH // TACTICAL NEURAL COMMAND</div>
+        <div class="title-sub">CREATOR: NAVNEET PRABHAKAR &nbsp;//&nbsp; 100% FROM-SCRATCH FLEET (360.8M 24L &amp; 497.1M 34L) &nbsp;//&nbsp; TRILLIUM v6e SATCOM</div>
+      </div>
+    </div>
+    <div class="hud-controls">
+      <div class="chip green" id="defconChip">DEFCON 2 // WEAPONS FREE</div>
+      <div class="chip amber" id="budgetChip">WAR CHEST: $0.00 / $56.30 CAP</div>
+      <div class="chip cyan" id="clockChip">UTC --:--:--</div>
+      <button class="btn ghost" id="audioBtn" onclick="toggleAudio()">AUDIO: MUTED</button>
+      <button class="btn" onclick="fetchTelemetry(true)">SYNC UPLINK [<span id="pollCountdown">15</span>s]</button>
+    </div>
+  </header>
+
+  <!-- GAMIFIED CAMPAIGN LEVEL & XP RIBBON -->
+  <section class="xp-ribbon">
+    <div class="lvl-badge">
+      <div class="lvl-hex" id="lvlBadge">LVL 28</div>
+      <div>
+        <div style="font-weight:800;color:var(--green);font-size:11.5px;">OP: SUB-1.0 DOMAIN ANNEAL</div>
+        <div style="font-size:10.5px;color:var(--muted);" id="xpSubText">Dual Trillium v6e-4 Strike</div>
+      </div>
+    </div>
+    <div class="xp-bar-outer">
+      <div class="xp-bar-fill" id="xpFill" style="width: 8%;"></div>
+      <div class="xp-bar-label" id="xpLabel">INITIALIZING SATELLITE TELEMETRY...</div>
+    </div>
+    <div style="text-align:right;font-size:11px;">
+      <div>ACTIVE BURN: <strong style="color:var(--amber);" id="burnRateTxt">$0.00/hr</strong> &nbsp;|&nbsp; TOTAL SPEND: <strong style="color:var(--cyan);" id="cumSpendTxt">$368.75</strong></div>
+      <div style="color:var(--muted);font-size:10px;" id="lastSyncTxt">LAST SAT-SYNC: --</div>
+    </div>
+  </section>
+
+  <!-- TOP 3-COLUMN TACTICAL ROW: SATELLITE RADAR + POD ALPHA (497.1M) + POD BRAVO (360.8M) -->
+  <section class="grid-top">
+    <!-- 360° TACTICAL ZONE RADAR -->
+    <div class="panel radar-box">
+      <div class="p-hdr" style="width:100%;">
+        <span class="p-title">SAT-RADAR // TPU ZONES</span>
+        <span class="badge st-READY" id="activePodsBadge">0 PODS LOCKED</span>
+      </div>
+      <svg class="radar-svg" viewBox="0 0 220 220" id="radarSvg">
+        <circle cx="110" cy="110" r="96" fill="rgba(0,25,16,0.7)" stroke="rgba(0,255,156,0.35)" stroke-width="1.2"/>
+        <circle cx="110" cy="110" r="68" fill="none" stroke="rgba(0,255,156,0.2)" stroke-dasharray="3 3"/>
+        <circle cx="110" cy="110" r="38" fill="none" stroke="rgba(0,255,156,0.2)"/>
+        <line x1="14" y1="110" x2="206" y2="110" stroke="rgba(0,255,156,0.18)"/>
+        <line x1="110" y1="14" x2="110" y2="206" stroke="rgba(0,255,156,0.18)"/>
+        <g class="radar-sweep">
+          <path d="M110,110 L110,14 A96,96 0 0,1 192,60 Z" fill="url(#sweepGrad)"/>
+        </g>
+        <defs>
+          <radialGradient id="sweepGrad" cx="50%" cy="50%" r="70%">
+            <stop offset="0%" stop-color="#00ff9c" stop-opacity="0.38"/>
+            <stop offset="100%" stop-color="#00ff9c" stop-opacity="0.0"/>
+          </radialGradient>
+        </defs>
+        <g id="radarBlips"></g>
+      </svg>
+      <div style="width:100%;font-size:10.5px;color:var(--muted);margin-top:6px;display:flex;justify-content:space-between;">
+        <span id="zoneAlphaLbl">ALPHA: STANDBY</span>
+        <span id="zoneBravoLbl">BRAVO: STANDBY</span>
+      </div>
+    </div>
+
+    <!-- POD ALPHA: 497.1M -->
+    <div class="panel" id="podAlphaPanel">
+      <div class="p-hdr">
+        <span class="p-title">POD ALPHA // GANESH-STEM-497M-V3 [34L]</span>
+        <span class="badge st-STAGING" id="alphaState">STAGING</span>
+      </div>
+      <div style="font-size:11px;color:var(--cyan);margin-bottom:6px;" id="alphaSub">
+        497,100,032 PARAMS &nbsp;|&nbsp; TARGET: DOMAIN LOSS &lt; 0.85 + BUG-C1-FIXED TIR
+      </div>
+      <div class="prog-wrap">
+        <div class="prog-meta">
+          <span id="alphaPhaseTxt">PHASE: STAGE-1C PURE COOLDOWN</span>
+          <span id="alphaStepTxt">STEP 0 / 8,429 (0.0%)</span>
+        </div>
+        <div class="prog-track"><div class="prog-bar" id="alphaBar" style="width:2%;"></div></div>
+      </div>
+      <div class="kpi-row">
+        <div class="kpi"><div class="kpi-lbl">TRAIN LOSS</div><div class="kpi-val green" id="alphaLoss">--</div></div>
+        <div class="kpi"><div class="kpi-lbl">VAL LOSS</div><div class="kpi-val cyan" id="alphaValLoss">1.8622</div></div>
+        <div class="kpi"><div class="kpi-lbl">VELOCITY</div><div class="kpi-val amber" id="alphaTokSec">-- tok/s</div></div>
+        <div class="kpi"><div class="kpi-lbl">ETA / BURN</div><div class="kpi-val" id="alphaEta">--</div></div>
+      </div>
+      <div style="font-size:10.5px;color:var(--muted);display:flex;justify-content:space-between;">
+        <span id="alphaVmTxt">NODE: awaiting v6e-4 lock</span>
+        <span id="alphaCapTxt">BUDGET: $0.00 / $31.90</span>
+      </div>
+    </div>
+
+    <!-- POD BRAVO: 360.8M FLEET -->
+    <div class="panel" id="podBravoPanel">
+      <div class="p-hdr">
+        <span class="p-title">POD BRAVO // GANESH-FLEET-360M-V4 [24L]</span>
+        <span class="badge st-STAGING" id="bravoState">STAGING</span>
+      </div>
+      <div style="font-size:11px;color:var(--amber);margin-bottom:6px;" id="bravoSub">
+        360,763,392 PARAMS &nbsp;|&nbsp; 3-BRANCH DAG: BASE 17.4B &rarr; STEM-360M + INSTRUCT-360M
+      </div>
+      <div class="prog-wrap">
+        <div class="prog-meta">
+          <span id="bravoPhaseTxt">PHASE: STAGE-1C PURE COOLDOWN</span>
+          <span id="bravoStepTxt">STEP 0 / 8,511 (0.0%)</span>
+        </div>
+        <div class="prog-track"><div class="prog-bar" id="bravoBar" style="width:2%;"></div></div>
+      </div>
+      <div class="kpi-row">
+        <div class="kpi"><div class="kpi-lbl">TRAIN LOSS</div><div class="kpi-val green" id="bravoLoss">--</div></div>
+        <div class="kpi"><div class="kpi-lbl">VAL LOSS</div><div class="kpi-val cyan" id="bravoValLoss">1.7371</div></div>
+        <div class="kpi"><div class="kpi-lbl">VELOCITY</div><div class="kpi-val amber" id="bravoTokSec">-- tok/s</div></div>
+        <div class="kpi"><div class="kpi-lbl">ETA / BURN</div><div class="kpi-val" id="bravoEta">--</div></div>
+      </div>
+      <div style="font-size:10.5px;color:var(--muted);display:flex;justify-content:space-between;">
+        <span id="bravoVmTxt">NODE: awaiting v6e-4 lock</span>
+        <span id="bravoCapTxt">BUDGET: $0.00 / $24.40</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- MIDDLE ROW: REALTIME OSCILLOSCOPE LOSS GRAPH + 6-AXIS COMBAT CAPABILITY HEXAGON -->
+  <section class="grid-mid">
+    <div class="panel">
+      <div class="p-hdr">
+        <span class="p-title">NEURAL LOSS OSCILLOSCOPE // TARGET LOCK &lt; 1.00 NATS</span>
+        <span style="font-size:10.5px;color:var(--cyan);" id="oscMeta">LIVE STREAMING WAVEFORM</span>
+      </div>
+      <canvas id="lossCanvas" width="760" height="260"></canvas>
+    </div>
+
+    <div class="panel">
+      <div class="p-hdr">
+        <span class="p-title">COMBAT CAPABILITY RADAR // 360M vs 497M vs V3 GATE</span>
+        <div style="display:flex;gap:6px;">
+          <button class="btn" id="btnModeCot" style="padding:2px 8px;font-size:10px;" onclick="setRadarMode('cot')">CoT [SHIELD]</button>
+          <button class="btn ghost" id="btnModeTir" style="padding:2px 8px;font-size:10px;" onclick="setRadarMode('tir')">TIR [PYTHON]</button>
+        </div>
+      </div>
+      <canvas id="hexCanvas" width="520" height="260"></canvas>
+    </div>
+  </section>
+
+  <!-- BOTTOM ROW: DUAL-COLUMN BENCHMARK MATRIX + BOSS BARS & LIVE HACKER TERMINAL -->
+  <section class="grid-bot">
+    <div class="panel">
+      <div class="p-hdr">
+        <span class="p-title">VERIFIED EXAM &amp; BENCHMARK MATRIX (HARD CoT NON-REGRESSION LOCK)</span>
+        <span class="badge st-COMPLETED">DUAL-COLUMN</span>
+      </div>
+      <table class="tac-table" id="scoreTable">
+        <thead>
+          <tr>
+            <th>MISSION SUITE</th>
+            <th>360M v1.0 CoT</th>
+            <th>360M v1.0 TIR</th>
+            <th>497M v2 CoT</th>
+            <th>497M v2 TIR</th>
+            <th>V3 GATE</th>
+          </tr>
+        </thead>
+        <tbody id="scoreBody"></tbody>
+      </table>
+      <div class="medals" id="medalsBox"></div>
+    </div>
+
+    <div class="panel">
+      <div class="p-hdr">
+        <span class="p-title">BOSS OBJECTIVES &amp; LIVE ENCRYPTED WORKER FEED</span>
+        <span style="font-size:10px;color:var(--green);" id="streamStatus">SATCOM STREAM ACTIVE</span>
+      </div>
+      <div class="boss-list" id="bossList" style="margin-bottom:10px;"></div>
+      <div class="terminal" id="termBox"></div>
+    </div>
+  </section>
+</div>
+
+<script>
+let STATE = null;
+let RADAR_MODE = 'cot';
+let AUDIO_ARMED = false;
+let audioCtx = null;
+let countdown = 15;
+let lastStepHash = "";
+
+function playBeep(freq = 880, dur = 0.05) {
+  if (!AUDIO_ARMED) return;
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    osc.type = "sine";
+    osc.frequency.value = freq;
+    g.gain.value = 0.04;
+    osc.connect(g); g.connect(audioCtx.destination);
+    osc.start(); osc.stop(audioCtx.currentTime + dur);
+  } catch (e) {}
+}
+
+function toggleAudio() {
+  AUDIO_ARMED = !AUDIO_ARMED;
+  const b = document.getElementById('audioBtn');
+  b.textContent = AUDIO_ARMED ? 'AUDIO: ARMED' : 'AUDIO: MUTED';
+  b.className = AUDIO_ARMED ? 'btn' : 'btn ghost';
+  if (AUDIO_ARMED) playBeep(1040, 0.07);
+}
+
+function setRadarMode(m) {
+  RADAR_MODE = m;
+  document.getElementById('btnModeCot').className = m === 'cot' ? 'btn' : 'btn ghost';
+  document.getElementById('btnModeTir').className = m === 'tir' ? 'btn' : 'btn ghost';
+  playBeep(720, 0.04);
+  if (STATE) drawHexRadar(STATE);
+}
+
+function fmtNum(n) { return Number(n || 0).toLocaleString(); }
+
+function renderPod(prefix, pod) {
+  if (!pod) return;
+  const stEl = document.getElementById(prefix + 'State');
+  stEl.textContent = pod.state || 'STANDBY';
+  stEl.className = 'badge st-' + (pod.state_class || 'STAGING');
+
+  const pct = pod.total_steps > 0 ? Math.min(100, (100 * pod.step / pod.total_steps)) : 0;
+  document.getElementById(prefix + 'PhaseTxt').textContent = 'PHASE: ' + (pod.phase || 'INIT').toUpperCase();
+  document.getElementById(prefix + 'StepTxt').textContent =
+    `STEP ${fmtNum(pod.step)} / ${fmtNum(pod.total_steps)} (${pct.toFixed(1)}%)`;
+  document.getElementById(prefix + 'Bar').style.width = Math.max(1.5, pct) + '%';
+  document.getElementById(prefix + 'Loss').textContent = pod.loss != null ? Number(pod.loss).toFixed(4) : '--';
+  document.getElementById(prefix + 'ValLoss').textContent = pod.val_loss != null ? Number(pod.val_loss).toFixed(4) : '--';
+  document.getElementById(prefix + 'TokSec').textContent =
+    pod.tokens_per_sec ? (pod.tokens_per_sec / 1000).toFixed(1) + 'k tok/s' : '--';
+  document.getElementById(prefix + 'Eta').textContent = pod.eta_display || '--';
+  document.getElementById(prefix + 'VmTxt').textContent =
+    `ZONE: ${pod.zone || 'scanning'} | SKU: ${pod.sku || 'v6e-4'}`;
+  document.getElementById(prefix + 'CapTxt').textContent =
+    `BURN: $${Number(pod.accrued_usd || 0).toFixed(2)} / $${Number(pod.hard_cap_usd || 0).toFixed(2)}`;
+}
+
+function renderZoneRadar(data) {
+  const g = document.getElementById('radarBlips');
+  const coords = {
+    'us-east1-d': [162, 95], 'us-east1-c': [166, 106], 'us-east5-b': [152, 74],
+    'us-central1-a': [112, 86], 'us-central1-b': [105, 96],
+    'us-south1-c': [108, 138], 'us-south1-a': [118, 145], 'us-west1-c': [54, 72]
+  };
+  let html = '';
+  for (const [z, [x, y]] of Object.entries(coords)) {
+    html += `<circle cx="${x}" cy="${y}" r="2.2" fill="rgba(0,255,156,0.35)"/>`;
+    html += `<text x="${x+5}" y="${y+3}" fill="rgba(110,168,147,0.65)" font-size="7.5">${z}</text>`;
+  }
+  let locked = 0;
+  const pods = [
+    {p: data.pod_alpha, col: '#00e5ff', tag: 'ALPHA'},
+    {p: data.pod_bravo, col: '#ffb000', tag: 'BRAVO'}
+  ];
+  pods.forEach(({p, col, tag}, idx) => {
+    if (!p || !p.zone) return;
+    const [x, y] = coords[p.zone] || [90 + idx*35, 110];
+    if (['READY','RUNNING','ENGAGED','BOOTSTRAPPING','PROVISIONING'].includes(p.state_class || p.state)) locked++;
+    html += `
+      <circle cx="${x}" cy="${y}" r="10" fill="none" stroke="${col}" stroke-width="1.4" stroke-dasharray="3 2"/>
+      <circle cx="${x}" cy="${y}" r="4" fill="${col}"/>
+      <text x="${x-14}" y="${y-13}" fill="${col}" font-size="8.5" font-weight="bold">${tag}</text>
+    `;
+  });
+  g.innerHTML = html;
+  document.getElementById('activePodsBadge').textContent = `${locked} POD${locked===1?'':'S'} ACTIVE`;
+  document.getElementById('zoneAlphaLbl').textContent = `ALPHA: ${(data.pod_alpha && data.pod_alpha.zone) || 'STAGING'}`;
+  document.getElementById('zoneBravoLbl').textContent = `BRAVO: ${(data.pod_bravo && data.pod_bravo.zone) || 'STAGING'}`;
+}
+
+function drawOscilloscope(data) {
+  const c = document.getElementById('lossCanvas');
+  const ctx = c.getContext('2d');
+  const W = c.width, H = c.height;
+  ctx.clearRect(0, 0, W, H);
+
+  const padL = 46, padR = 18, padT = 18, padB = 28;
+  const pw = W - padL - padR, ph = H - padT - padB;
+  const minY = 0.25, maxY = 2.25;
+  const yOf = v => padT + ph * (1 - (Math.min(maxY, Math.max(minY, v)) - minY) / (maxY - minY));
+
+  // Grid lines
+  ctx.strokeStyle = 'rgba(0,255,156,0.12)';
+  ctx.lineWidth = 1;
+  ctx.font = '10px monospace';
+  ctx.fillStyle = '#6ea893';
+  for (let v = 0.5; v <= 2.0; v += 0.25) {
+    const y = yOf(v);
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+    ctx.fillText(v.toFixed(2), 8, y + 3);
+  }
+
+  // Target Lock < 1.00 Laser Line
+  const yLock = yOf(1.00);
+  ctx.save();
+  ctx.strokeStyle = '#ff3355';
+  ctx.lineWidth = 1.6;
+  ctx.setLineDash([6, 4]);
+  ctx.beginPath(); ctx.moveTo(padL, yLock); ctx.lineTo(W - padR, yLock); ctx.stroke();
+  ctx.fillStyle = '#ff3355';
+  ctx.fillText('TARGET LOCK < 1.00 NATS (ZERO-INVERSION THRESHOLD)', padL + 8, yLock - 6);
+  ctx.restore();
+
+  function plotSeries(pts, color, label, xLegend) {
+    if (!pts || !pts.length) return;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.2;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    pts.forEach((pt, i) => {
+      const x = padL + (pts.length === 1 ? 0.5 : i / (pts.length - 1)) * pw;
+      const y = yOf(pt.loss);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+    const last = pts[pts.length - 1];
+    const lx = padL + (pts.length === 1 ? 0.5 : 1.0) * pw;
+    const ly = yOf(last.loss);
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.arc(lx, ly, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillText(`${label}: ${Number(last.loss).toFixed(4)}`, xLegend, H - 8);
+    ctx.restore();
+  }
+
+  plotSeries(data.loss_history_alpha, '#00ff9c', 'ALPHA (497.1M 34L)', padL);
+  plotSeries(data.loss_history_bravo, '#00e5ff', 'BRAVO (360.8M 24L)', padL + 230);
+  plotSeries(data.loss_history_v2_ref, 'rgba(255,176,0,0.65)', 'V2 BASELINE (1.8622)', padL + 470);
+}
+
+function drawHexRadar(data) {
+  const c = document.getElementById('hexCanvas');
+  const ctx = c.getContext('2d');
+  const W = c.width, H = c.height;
+  ctx.clearRect(0, 0, W, H);
+  const cx = W * 0.44, cy = H * 0.52, R = 96;
+  const axes = (data.radar_axes && data.radar_axes[RADAR_MODE]) || [];
+  if (!axes.length) return;
+  const N = axes.length;
+
+  // Concentric hex webs
+  ctx.strokeStyle = 'rgba(0,255,156,0.16)';
+  for (let ring = 0.25; ring <= 1.0; ring += 0.25) {
+    ctx.beginPath();
+    for (let i = 0; i < N; i++) {
+      const a = -Math.PI / 2 + (i * 2 * Math.PI / N);
+      const x = cx + R * ring * Math.cos(a), y = cy + R * ring * Math.sin(a);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.closePath(); ctx.stroke();
+  }
+
+  // Axis spokes & labels
+  ctx.font = '10px monospace';
+  ctx.fillStyle = '#a8ffe0';
+  axes.forEach((ax, i) => {
+    const a = -Math.PI / 2 + (i * 2 * Math.PI / N);
+    const x = cx + R * Math.cos(a), y = cy + R * Math.sin(a);
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke();
+    const lx = cx + (R + 22) * Math.cos(a) - 24;
+    const ly = cy + (R + 16) * Math.sin(a) + 3;
+    ctx.fillText(ax.label, lx, ly);
+  });
+
+  function poly(key, stroke, fill) {
+    ctx.save();
+    ctx.strokeStyle = stroke; ctx.fillStyle = fill; ctx.lineWidth = 2;
+    ctx.beginPath();
+    axes.forEach((ax, i) => {
+      const ratio = Math.min(1.0, Math.max(0.05, (ax[key] || 0) / (ax.max || 100)));
+      const a = -Math.PI / 2 + (i * 2 * Math.PI / N);
+      const x = cx + R * ratio * Math.cos(a), y = cy + R * ratio * Math.sin(a);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+
+  poly('target', 'rgba(255,176,0,0.75)', 'rgba(255,176,0,0.07)');
+  poly('m360', '#00e5ff', 'rgba(0,229,255,0.16)');
+  poly('m497', '#00ff9c', 'rgba(0,255,156,0.22)');
+
+  // Legend
+  const lx = W - 135;
+  ctx.font = '10px monospace';
+  ctx.fillStyle = '#00ff9c'; ctx.fillText('■ 497.1M (34L)', lx, 34);
+  ctx.fillStyle = '#00e5ff'; ctx.fillText('■ 360.8M (24L)', lx, 52);
+  ctx.fillStyle = '#ffb000'; ctx.fillText('■ V3 TARGET GATE', lx, 70);
+  ctx.fillStyle = '#6ea893'; ctx.fillText('MODE: ' + RADAR_MODE.toUpperCase(), lx, 94);
+}
+
+function renderTablesAndTerminal(data) {
+  const sb = document.getElementById('scoreBody');
+  sb.innerHTML = (data.scorecard || []).map(r => `
+    <tr>
+      <td><strong>${r.suite}</strong></td>
+      <td>${r.c360_cot}</td>
+      <td>${r.c360_tir}</td>
+      <td class="hi-rec">${r.c497_cot}</td>
+      <td class="hi-cyan">${r.c497_tir}</td>
+      <td style="color:var(--amber);font-weight:700;">${r.v3_gate}</td>
+    </tr>
+  `).join('');
+
+  document.getElementById('medalsBox').innerHTML = (data.medals || []).map(m =>
+    `<span class="medal">★ ${m}</span>`
+  ).join('');
+
+  document.getElementById('bossList').innerHTML = (data.bosses || []).map(b => {
+    const pct = Math.min(100, Math.max(3, (100 * b.current / b.target)));
+    return `
+      <div class="boss-item">
+        <div class="boss-top">
+          <span style="color:var(--amber);">${b.name}</span>
+          <span>${b.display}</span>
+        </div>
+        <div class="boss-track"><div class="boss-fill" style="width:${pct.toFixed(1)}%;"></div></div>
+      </div>
+    `;
+  }).join('');
+
+  const tb = document.getElementById('termBox');
+  tb.innerHTML = (data.terminal_logs || []).map(l =>
+    `<div class="log-ln"><span class="ts">[${l.ts}]</span> <span class="${l.pod==='ALPHA'?'tag-a':'tag-b'}">[${l.pod}]</span> ${l.msg}</div>`
+  ).join('');
+  tb.scrollTop = tb.scrollHeight;
+}
+
+async function fetchTelemetry(manual = false) {
+  try {
+    const res = await fetch('./live_status.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    STATE = data;
+
+    document.getElementById('budgetChip').textContent =
+      `ACTIVE WAR CHEST: $${Number(data.active_spend_usd || 0).toFixed(2)} / $${Number(data.active_cap_usd || 56.30).toFixed(2)} CAP`;
+    document.getElementById('burnRateTxt').textContent = `$${Number(data.active_burn_hr || 0).toFixed(2)}/hr`;
+    document.getElementById('cumSpendTxt').textContent = `$${Number(data.cumulative_project_usd || 368.75).toFixed(2)}`;
+    document.getElementById('lastSyncTxt').textContent = `LAST SAT-SYNC: ${data.updated_ist || data.updated_utc}`;
+    document.getElementById('lvlBadge').textContent = `LVL ${data.campaign_level || 28}`;
+    document.getElementById('xpFill').style.width = `${Math.max(3, data.campaign_xp_pct || 5)}%`;
+    document.getElementById('xpLabel').textContent = data.campaign_banner || 'OPERATION SUB-1.0 LOSS ENGAGED';
+
+    renderPod('alpha', data.pod_alpha);
+    renderPod('bravo', data.pod_bravo);
+    renderZoneRadar(data);
+    drawOscilloscope(data);
+    drawHexRadar(data);
+    renderTablesAndTerminal(data);
+
+    const stepHash = `${data.pod_alpha?.step}-${data.pod_bravo?.step}`;
+    if (manual || (lastStepHash && stepHash !== lastStepHash)) playBeep(960, 0.05);
+    lastStepHash = stepHash;
+    countdown = 15;
+  } catch (err) {
+    document.getElementById('streamStatus').textContent = 'UPLINK RETRYING (' + err.message + ')';
+  }
+}
+
+setInterval(() => {
+  const now = new Date();
+  document.getElementById('clockChip').textContent = 'UTC ' + now.toISOString().slice(11, 19);
+  countdown--;
+  if (countdown <= 0) {
+    fetchTelemetry(false);
+    countdown = 15;
+  }
+  document.getElementById('pollCountdown').textContent = Math.max(0, countdown);
+}, 1000);
+
+fetchTelemetry(false);
+</script>
+</body>
+</html>
